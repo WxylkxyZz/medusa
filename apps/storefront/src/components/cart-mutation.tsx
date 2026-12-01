@@ -32,9 +32,4 @@ export function useCartMutation() {
   return { mutate, pending: sending || refreshing, result }
 }
 
-export function CartFeedback({ pending, result }: { pending: boolean; result: MutationResult | null }) {
-  return <div aria-live="polite" aria-atomic="true" className="cart-feedback">
-    {pending ? <p role="status">Updating cart…</p> : result && <p role={result.ok ? "status" : "alert"}>{result.message}</p>}
-    {!pending && result?.uncertain && <p><a href="/cart">Reload cart before making another change</a></p>}
-  </div>
-}
+export { CartFeedback } from "./cart-feedback"

@@ -43,6 +43,30 @@ test("missing product or region remains noindex in metadata", () => {
   assert.equal(productPageMetadata(product, region, "https://shop.example").alternates?.canonical, "https://shop.example/store/red%20shirt")
 })
 
+test("declared malformed shipping metadata never activates the USD fallback", () => {
+  const unpublished = { status: "not-published", reason: "no-policy" }
+  const valid = { shipping_rate: 0, shipping_service: " express ", transit_days_min: 0, transit_days_max: 1, tax_inclusive: true }
+  assert.deepEqual(shippingPolicyState(valid, "EUR"), { status: "published", policy: {
+    rate: { amount: 0, currencyCode: "eur" }, service: "express", transitDays: { min: 0, max: 1 }, taxInclusive: true,
+  } })
+  for (const declared of [
+    { shipping_rate: "broken" }, { shipping_service: "" },
+    { ...valid, shipping_rate: -1 }, { ...valid, transit_days_min: 2 },
+    { ...valid, transit_days_max: 0.5 }, { ...valid, tax_inclusive: "unknown" },
+  ]) assert.deepEqual(shippingPolicyState(declared, "usd"), unpublished)
+  assert.equal(shippingPolicyState({ return_window_days: 10 }, "USD").policy.rate.amount, 5)
+  assert.deepEqual(shippingPolicyState(null, "invalid"), unpublished)
+})
+
+test("returns require a valid window and omit unknown optional terms without guessing", () => {
+  for (const return_window_days of [undefined, 0, -1, 1.5, "unknown"]) {
+    assert.deepEqual(returnsPolicyState({ return_window_days, free_returns: true, return_method: "mail" }), { status: "not-published", reason: "no-policy" })
+  }
+  assert.deepEqual(returnsPolicyState({ return_window_days: "1", free_returns: "unknown", return_method: "courier" }), {
+    status: "published", policy: { windowDays: 1, freeReturns: null, method: null },
+  })
+})
+
 test("policy resolver publishes approved USD shipping and explicit missing returns", () => {
   assert.deepEqual(shippingPolicyState(null, "usd"), { status: "published", policy: { rate: { amount: 5, currencyCode: "usd" }, service: "standard", transitDays: { min: 5, max: 7 }, taxInclusive: false } })
   assert.deepEqual(shippingPolicyState(null, "eur"), { status: "not-published", reason: "no-policy" })

@@ -24,6 +24,11 @@ coverage/
 *.log
 *.tsbuildinfo
 
+# Playwright artifacts
+apps/storefront/test-results/
+apps/storefront/playwright-report/
+apps/storefront/.playwright/
+
 # Local data and scratch output
 data/
 .tmp/

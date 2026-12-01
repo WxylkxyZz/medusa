@@ -27,9 +27,10 @@ const shared = {
   "@/lib/catalog": catalog,
   "@/lib/cart": cartModule,
   "./product-image": { default: ({ alt }) => createElement("span", null, `image: ${alt}`) },
+  "@/components/product-image": { default: ({ alt }) => createElement("span", null, `image: ${alt}`) },
 }
 
-async function load(component, extra = {}) {
+async function load(component, extra = {}, exportName = "default") {
   const exports = {}
   vm.runInNewContext(await compile(component), {
     exports, require(name) {
@@ -38,7 +39,7 @@ async function load(component, extra = {}) {
       throw new Error(`Unexpected import ${name}`)
     },
   })
-  return exports.default
+  return exports[exportName]
 }
 
 function summary(html) {
@@ -63,7 +64,11 @@ const rawWithShipping = {
 const rawWithoutShipping = { ...rawWithShipping, shipping_subtotal: 0, shipping_total: 0, subtotal: 10, total: 10, shipping_methods: [] }
 
 async function renderCheckout(raw) {
+  const CheckoutView = await load("../src/themes/default/checkout-view.tsx", {
+    "@/components/product-image": shared["@/components/product-image"],
+  })
   const CheckoutForm = await load("../src/components/checkout-form.tsx", {
+    "@/themes/default/checkout-view": { default: CheckoutView },
     "@/lib/checkout-client": { sendCheckoutMutation: async () => ({ ok: true, message: "ok" }) },
   })
   const state = { cart: checkoutCartProjection(toSavedCheckoutCart(raw)), shippingOptions: [], shippingState: "available" }
@@ -91,7 +96,19 @@ test("checkout without a selected shipping method says not selected, not $0.00 o
 })
 
 test("cart page uses the same item-subtotal label with Medusa's item subtotal, not the shipping-inclusive subtotal", async () => {
+  const CartFeedbackView = await load("../src/themes/default/cart-feedback-view.tsx", {}, "CartFeedbackView")
+  const CartFeedback = await load("../src/components/cart-feedback.tsx", {
+    "@/themes/default/cart-feedback-view": { CartFeedbackView },
+  }, "CartFeedback")
+  const CartView = await load("../src/themes/default/cart-view.tsx", {
+    "@/components/product-image": shared["./product-image"],
+    "./cart-feedback-view": { CartFeedbackView },
+  })
   const CartContents = await load("../src/components/cart-contents.tsx", {
+    "@/themes/default/cart-view": { default: CartView },
+    "@/themes/default/reset-cart-view": { ResetCartView: await load("../src/themes/default/reset-cart-view.tsx", {
+      "./cart-feedback-view": { CartFeedbackView },
+    }, "ResetCartView") },
     "./cart-mutation": { useCartMutation: () => ({ mutate: async () => {}, pending: false, result: null }), CartFeedback: () => null },
   })
   const cart = toSavedCart(rawWithShipping).cart
@@ -103,13 +120,10 @@ test("cart page uses the same item-subtotal label with Medusa's item subtotal, n
 })
 
 test("missing item subtotal renders a safe fallback instead of a derived number", async () => {
-  const CheckoutForm = await load("../src/components/checkout-form.tsx", {
-    "@/lib/checkout-client": { sendCheckoutMutation: async () => ({ ok: true, message: "ok" }) },
-  })
   const raw = { ...rawWithShipping, item_subtotal: undefined }
   const saved = toSavedCheckoutCart(raw)
   assert.equal(saved.cart.itemSubtotal, null)
-  const html = renderToStaticMarkup(createElement(CheckoutForm, { state: { cart: checkoutCartProjection(saved), shippingOptions: [], shippingState: "available" } }))
+  const html = await renderCheckout(raw)
   const totals = summary(html)
   assert.match(totals, /Items subtotal \(before tax\)<\/dt><dd>Price unavailable<\/dd>/)
   assert.match(totals, /Shipping reported by store<\/dt><dd>\$5\.00<\/dd>/)

@@ -113,6 +113,9 @@ test("cart page exposes local reset when backend or region setup fails", async (
       exports,
       require(name) {
         if (name === "react/jsx-runtime") return jsxRuntime
+        if (name === "@/themes/default") return {
+          CartUnavailableView: ({ safeMessage, resetControl }) => createElement("section", null, createElement("h1", null, "Cart unavailable"), createElement("p", { role: "alert" }, safeMessage), createElement("a", { href: "/cart" }, "Try loading cart again"), resetControl),
+        }
         if (name === "next/link") return { default: ({ children, href }) => createElement("a", { href }, children) }
         if (name === "../store/layout") return { default: ({ children }) => createElement("main", null, children) }
         if (name === "@/components/cart-contents") return {

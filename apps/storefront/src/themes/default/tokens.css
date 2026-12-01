@@ -1,0 +1,21 @@
+/* Temporary neutral DTC theme tokens. Keep public names stable for existing selectors. */
+:root {
+  color-scheme: light;
+  --background: #f7f7f5;
+  --foreground: #171715;
+  --muted: #6b6b65;
+  --accent: #171715;
+  --surface: #ffffff;
+  --line: #deded8;
+  --line-strong: #b9b9b1;
+  --accent-contrast: #ffffff;
+  --content-max: 76rem;
+  --content-gutter: clamp(1.25rem, 4vw, 3rem);
+  --section-space: clamp(2.5rem, 6vw, 4.5rem);
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --shadow-soft: 0 0.75rem 2rem rgb(23 23 21 / 6%);
+  --font-sans: Arial, Helvetica, sans-serif;
+  --font-display: Arial, Helvetica, sans-serif;
+}
