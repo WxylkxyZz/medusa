@@ -51,7 +51,7 @@ npm run local:acceptance -- stop
 - 复核报告记录完整根 `npm run build` 在占位公开配置、不可达 Backend 下通过，包含 Backend、Admin 和 Storefront；未观察到 Backend 构建失败。运行报告另记录 fresh Storefront production build 通过。`/store`、`/store/[handle]`、`/cart`、`/checkout`、`/api/cart`、`/api/checkout`、`/robots.txt`、`/sitemap.xml` 动态执行，构建不依赖真实 Backend。编译检查确认服务端运行时读取保留；运行报告检查响应及客户端 JS 未见测试的 key/Backend 配置标记，不构成穷尽安全证明。
 - 前序 Checkout 抽取 204 项报告的输出包含既有 Node module-type 警告、Backend 构建 fake Redis 与 Jest force-exit 提示；这是历史警告记录，不推断最新报告的警告情况。通过测试不等于没有运行时风险。
 
-Backend 已包含 Resend Provider、订单确认/发货/密码重置模板和订阅器；本地 Store/Region/Sales Channel/Publishable API Key/测试商品/Manual Payment Region 关联 bootstrap 已验证。R2 通用文件能力已完成真实 smoke test，Admin HTTP multipart 认证上传接口仍未验证。Checkout 已实现地址/邮箱、真实 shipping option、动态支付方式、payment collection/session、complete cart 与订单确认页；真实本地 Playwright **6/6** 已验证 Manual Payment 下单、Admin capture/fulfillment、库存扣减和 Resend 测试收件箱邮件。Stripe 在线卡支付仍暂缓。
+Backend 已包含 Resend Provider、订单确认/发货/密码重置模板和订阅器；本地 Store/Region/Sales Channel/Publishable API Key/测试商品/Manual Payment Region 关联 bootstrap 已验证。R2 通用文件能力已完成真实 smoke test；Admin HTTP multipart 认证上传已通过生产镜像隔离校验与真实 R2 的商品图上传/展示/删除全流程验证，并限制类型、签名、单文件大小与每请求数量。Checkout 已实现地址/邮箱、真实 shipping option、动态支付方式、payment collection/session、complete cart 与订单确认页；真实本地 Playwright **6/6** 已验证 Manual Payment 下单、Admin capture/fulfillment、库存扣减和 Resend 测试收件箱邮件。生产 Compose/Caddy/发布/备份模板与脚本见 `docs/production-deployment.md`，真实主机部署与生产备份恢复演练仍待主机提供。Stripe 在线卡支付仍暂缓。
 
 ## 本地 Resend 测试收件箱
 
@@ -378,7 +378,7 @@ Compose 会先运行一次性 `migrate` 服务，成功后才启动 Backend Serv
 
 ### 离线测试与构建证据
 
-根 lint、typecheck、`npm test`、`npm run compose:config` 和占位公开配置下的完整 build 通过；离线门槛为 Backend **36**（5 suites）与 Storefront **265**。测试覆盖地址/邮箱严格校验、Region/country 边界、shipping option 投影与归属、payment provider 动态白名单、payment collection/session 严格投影、complete union、同 cart 重试、库存不足、确认页隐私投影/404/noindex、Web Locks、不自动重试及 Medusa 2.23 validator 合约。
+根 lint、typecheck、`npm test`、`npm run compose:config` 和占位公开配置下的完整 build 通过；离线门槛为 Backend **39**（6 suites，含 Admin 图片类型/大小/数量校验）与 Storefront **265**。测试覆盖地址/邮箱严格校验、Region/country 边界、shipping option 投影与归属、payment provider 动态白名单、payment collection/session 严格投影、complete union、同 cart 重试、库存不足、确认页隐私投影/404/noindex、Web Locks、不自动重试及 Medusa 2.23 validator 合约。生产模板/发布/备份脚本的离线验证见 `docs/production-deployment.md`。
 
 ### 真实本地闭环验收（2026-12-21）
 
@@ -402,7 +402,7 @@ Compose 会先运行一次性 `migrate` 服务，成功后才启动 Backend Serv
 - **商品结构化数据：** 详情页输出产品 JSON-LD，价格/币种来自真实 Region 变体价格，availability 映射 `InStock`/`OutOfStock`/`BackOrder`；无价格时不生成 offer。Open Graph 的 `product:price:amount`、`product:price:currency`、`product:availability` 通过 `metadata.other` 输出（inline `<meta property>` 会被 Next.js 丢弃，本轮已修正并加回归测试）。缺失商品或区域保持 noindex。
 - **政策页面：** `/shipping` 读取 Region metadata 的 allowlist 键（`shipping_rate`、`shipping_service`、`transit_days_min`/`max`、`tax_inclusive` 等），只做安全投影。无 shipping metadata 的 USD 本地政策使用已批准值：**USD 5.00 flat、standard service、5-7 days、tax not included**；其它币种或无效 metadata 显示 **not published**。`/returns` 只有存在有效 `return_window_days` 时才发布，否则显示 **not published**，不猜测退货期限/费用。
 - **本轮真实本地 HTTP 观察：** `/robots.txt`、`/sitemap.xml`（含 `http://127.0.0.1:8000/store/test-product`）、`/shipping`、`/returns`、`/store`、`/store/test-product` 均 HTTP 200；商品 JSON-LD 价格 `10.00`、币种 `USD`、`InStock` 有效。未做浏览器视觉/hydration/Console 验证。
-- **当前 Storefront 证据：** 离线测试 Storefront **265**、Backend **36**，真实本地 Playwright **6/6**，lint、typecheck 与 production build 通过；历史 HTTP 观察保留，当前本地服务状态以 `npm run local:acceptance -- status` 为准。
+- **当前 Storefront 证据：** 离线测试 Storefront **265**、Backend **39**，真实本地 Playwright **6/6**，lint、typecheck 与 production build 通过；历史 HTTP 观察保留，当前本地服务状态以 `npm run local:acceptance -- status` 为准。
 
 ## 商品列表/详情：功能与实际验证
 

@@ -1,0 +1,122 @@
+name: Promote backend latest
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_tag:
+        description: Accepted immutable candidate tag (Medusa-version-seq, e.g. 2.23.0-1)
+        required: true
+        type: string
+      candidate_digest:
+        description: Accepted candidate digest (sha256:...)
+        required: true
+        type: string
+      acceptance_reference:
+        description: Completed acceptance evidence reference (URL or immutable record)
+        required: true
+        type: string
+      confirmation:
+        description: Type PROMOTE_LATEST to retag the accepted digest as latest
+        required: true
+        type: string
+
+concurrency:
+  group: promote-backend-latest
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    name: Promote accepted candidate to latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Validate promotion contract
+        id: meta
+        env:
+          CANDIDATE_TAG: ${{ inputs.candidate_tag }}
+          CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}
+          ACCEPTANCE_REFERENCE: ${{ inputs.acceptance_reference }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          GHCR_BACKEND_IMAGE: ${{ vars.GHCR_BACKEND_IMAGE }}
+          GITHUB_REPOSITORY_OWNER: ${{ github.repository_owner }}
+          GITHUB_REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node .github/scripts/backend-release.mjs promotion
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ steps.meta.outputs.registry }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify accepted candidate digest
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          CANDIDATE_TAG: ${{ steps.meta.outputs.candidate_tag }}
+          CANDIDATE_DIGEST: ${{ steps.meta.outputs.candidate_digest }}
+        run: |
+          set -euo pipefail
+          candidate_ref="${IMAGE}:${CANDIDATE_TAG}"
+          resolved_digest="$(docker buildx imagetools inspect "$candidate_ref" --format '{{.Manifest.Digest}}')"
+          if [ "$resolved_digest" != "$CANDIDATE_DIGEST" ]; then
+            echo "::error::candidate $candidate_ref resolves to $resolved_digest, not the accepted digest $CANDIDATE_DIGEST"
+            exit 1
+          fi
+          echo "Accepted candidate verified: $candidate_ref -> $resolved_digest"
+
+      - name: Retag accepted digest as latest
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          CANDIDATE_DIGEST: ${{ steps.meta.outputs.candidate_digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create \
+            --prefer-index=false \
+            --tag "${IMAGE}:latest" \
+            "${IMAGE}@${CANDIDATE_DIGEST}"
+
+      - name: Verify latest points to accepted digest
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          CANDIDATE_TAG: ${{ steps.meta.outputs.candidate_tag }}
+          CANDIDATE_DIGEST: ${{ steps.meta.outputs.candidate_digest }}
+          ACCEPTANCE_REFERENCE: ${{ steps.meta.outputs.acceptance_reference }}
+        run: |
+          set -euo pipefail
+          latest_digest="$(docker buildx imagetools inspect "${IMAGE}:latest" --format '{{.Manifest.Digest}}')"
+          if [ "$latest_digest" != "$CANDIDATE_DIGEST" ]; then
+            echo "::error::latest resolved to $latest_digest, expected $CANDIDATE_DIGEST"
+            exit 1
+          fi
+          {
+            echo "### Backend latest promoted"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Candidate | \`${IMAGE}:${CANDIDATE_TAG}\` |"
+            echo "| Digest | \`${CANDIDATE_DIGEST}\` |"
+            echo "| Latest | \`${IMAGE}:latest\` |"
+            echo "| Acceptance | ${ACCEPTANCE_REFERENCE} |"
+            echo
+            echo "Promotion retagged the accepted digest without rebuilding."
+          } >> "$GITHUB_STEP_SUMMARY"

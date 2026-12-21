@@ -1,0 +1,209 @@
+# Production Compose stack for the B2C Medusa platform.
+#
+# Run from the repository root with:
+#   docker compose --env-file infra/production/.env -f infra/production/compose.yaml ...
+#
+# Initial backend-only start (before a storefront publishable key exists):
+#   docker compose --env-file infra/production/.env -f infra/production/compose.yaml up -d \
+#     postgres redis migrate backend-server backend-worker caddy
+#
+# After bootstrap, set NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY in .env and run:
+#   docker compose --env-file infra/production/.env -f infra/production/compose.yaml up -d storefront
+#
+# A new BACKEND_IMAGE digest recreates `migrate`; backend-server and
+# backend-worker wait for it to exit 0 before starting. To rerun migrations
+# explicitly for the current image:
+#   docker compose --env-file infra/production/.env -f infra/production/compose.yaml run --rm migrate
+
+name: b2c-medusa-production
+
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-backend-environment: &backend-environment
+  NODE_ENV: production
+  DATABASE_URL: "postgres://${POSTGRES_USER:?set POSTGRES_USER}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:?set POSTGRES_DB}?sslmode=disable"
+  REDIS_URL: redis://redis:6379
+  MEDUSA_FF_CACHING: "true"
+  MEDUSA_BACKEND_URL: "https://${API_DOMAIN:?set API_DOMAIN}"
+  STOREFRONT_URL: "https://${STOREFRONT_DOMAIN:?set STOREFRONT_DOMAIN}"
+  STORE_CORS: "https://${STOREFRONT_DOMAIN:?set STOREFRONT_DOMAIN}"
+  ADMIN_CORS: "https://${API_DOMAIN:?set API_DOMAIN}"
+  AUTH_CORS: "https://${API_DOMAIN:?set API_DOMAIN},https://${STOREFRONT_DOMAIN:?set STOREFRONT_DOMAIN}"
+  JWT_SECRET: "${JWT_SECRET:?set JWT_SECRET}"
+  COOKIE_SECRET: "${COOKIE_SECRET:?set COOKIE_SECRET}"
+  LOCAL_HTTP_ADMIN: "false"
+  R2_ENDPOINT: "${R2_ENDPOINT:?set R2_ENDPOINT}"
+  R2_REGION: "${R2_REGION:-auto}"
+  R2_FILE_URL: "${R2_FILE_URL:?set R2_FILE_URL}"
+  R2_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:?set R2_ACCESS_KEY_ID}"
+  R2_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:?set R2_SECRET_ACCESS_KEY}"
+  R2_FILE_BUCKET: "${R2_FILE_BUCKET:?set R2_FILE_BUCKET}"
+  RESEND_API_KEY: "${RESEND_API_KEY:-}"
+  RESEND_FROM_EMAIL: "${RESEND_FROM_EMAIL:-}"
+  RESEND_API_URL: "${RESEND_API_URL:-}"
+
+services:
+  postgres:
+    image: postgres:16.8-bookworm
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:?set POSTGRES_DB}"
+      POSTGRES_USER: "${POSTGRES_USER:?set POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - backend-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    stop_grace_period: 1m
+    logging: *default-logging
+
+  redis:
+    image: redis:7.4.2-bookworm
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    networks:
+      - backend-internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  migrate:
+    image: "${BACKEND_IMAGE:?set BACKEND_IMAGE}"
+    command: ["npm", "run", "db:migrate", "--workspace=@b2c/backend"]
+    environment:
+      <<: *backend-environment
+      MEDUSA_WORKER_MODE: server
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend-internal
+    init: true
+    restart: "no"
+    logging: *default-logging
+
+  backend-server:
+    image: "${BACKEND_IMAGE:?set BACKEND_IMAGE}"
+    environment:
+      <<: *backend-environment
+      MEDUSA_WORKER_MODE: server
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend-internal
+      - edge
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  backend-worker:
+    image: "${BACKEND_IMAGE:?set BACKEND_IMAGE}"
+    environment:
+      <<: *backend-environment
+      MEDUSA_WORKER_MODE: worker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend-internal
+      - edge
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *default-logging
+
+  storefront:
+    image: "${STOREFRONT_IMAGE:?set STOREFRONT_IMAGE}"
+    environment:
+      NODE_ENV: production
+      MEDUSA_BACKEND_URL_INTERNAL: http://backend-server:9000
+      NEXT_PUBLIC_MEDUSA_BACKEND_URL: "https://${API_DOMAIN:?set API_DOMAIN}"
+      NEXT_PUBLIC_BASE_URL: "https://${STOREFRONT_DOMAIN:?set STOREFRONT_DOMAIN}"
+      NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: "${NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY:-}"
+      NEXT_PUBLIC_DEFAULT_REGION: "${NEXT_PUBLIC_DEFAULT_REGION:-us}"
+      MEDUSA_SALES_CHANNEL_ID: "${MEDUSA_SALES_CHANNEL_ID:-}"
+    depends_on:
+      backend-server:
+        condition: service_healthy
+    networks:
+      - edge
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    environment:
+      API_DOMAIN: "${API_DOMAIN:?set API_DOMAIN}"
+      STOREFRONT_DOMAIN: "${STOREFRONT_DOMAIN:?set STOREFRONT_DOMAIN}"
+      CADDY_MAX_REQUEST_BODY: "${CADDY_MAX_REQUEST_BODY:-12MB}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      backend-server:
+        condition: service_healthy
+    networks:
+      - edge
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging: *default-logging
+
+volumes:
+  postgres-data:
+  redis-data:
+  caddy-data:
+  caddy-config:
+
+networks:
+  backend-internal:
+    internal: true
+  edge:
+    driver: bridge

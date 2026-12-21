@@ -1,0 +1,33 @@
+# Caddy's request_body directive requires Caddy >= 2.10.
+(max_request_body) {
+  request_body {
+    max_size {$CADDY_MAX_REQUEST_BODY:12MB}
+  }
+}
+
+# Medusa API and Admin (served by backend-server at /app).
+https://{$API_DOMAIN} {
+  encode zstd gzip
+  import max_request_body
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    -Server
+  }
+  reverse_proxy backend-server:9000
+}
+
+# Storefront (Next.js). Kept independent from the API site so the backend can
+# be bootstrapped before the storefront publishable key exists.
+https://{$STOREFRONT_DOMAIN} {
+  encode zstd gzip
+  import max_request_body
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options "nosniff"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    -Server
+  }
+  reverse_proxy storefront:8000
+}

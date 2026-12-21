@@ -8,6 +8,13 @@ COPY apps/storefront/package.json apps/storefront/package.json
 RUN npm ci --include=dev
 
 COPY apps/backend apps/backend
+ARG INCLUDE_LOCAL_FIXTURES=false
+RUN if [ "$INCLUDE_LOCAL_FIXTURES" != "true" ]; then \
+      rm -f apps/backend/src/scripts/bootstrap-local.ts \
+        apps/backend/src/scripts/payment-fixture.ts \
+        apps/backend/src/scripts/shipping-fixture.ts; \
+      find apps/backend/src -type d -name __tests__ -prune -exec rm -rf {} +; \
+    fi
 RUN npm run build --workspace=@b2c/backend
 
 FROM node:24-alpine AS runtime

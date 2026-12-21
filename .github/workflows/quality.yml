@@ -42,6 +42,14 @@ jobs:
       - name: Validate local Compose configuration
         run: npm run compose:config
 
+      - name: Validate production templates and release contract
+        run: |
+          node infra/production/validate-config.mjs infra/production/.env.example --allow-placeholders
+          docker compose --env-file infra/production/.env.example -f infra/production/compose.yaml config --quiet
+          node --test .github/scripts/backend-release.test.mjs
+          bash -n scripts/production-postgres-*.sh
+          bash scripts/production-postgres-backup.test.sh
+
       - name: Lint
         run: npm run lint
 

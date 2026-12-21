@@ -37,6 +37,7 @@ Resend-域名验证经验.md
 **/postgres-data
 **/redis-data
 **/backups
+**/site-seed
 **/data
 **/tmp
 **/.tmp

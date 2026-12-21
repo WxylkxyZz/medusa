@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "db:migrate": "medusa db:migrate",
     "bootstrap:local": "medusa exec ./src/scripts/bootstrap-local.ts",
+    "bootstrap:site": "medusa exec ./src/scripts/bootstrap-site.ts",
     "test": "npm run test:unit",
     "test:unit": "TEST_TYPE=unit NODE_OPTIONS=--experimental-vm-modules jest --silent --runInBand --forceExit",
     "test:integration:http": "TEST_TYPE=integration:http NODE_OPTIONS=--experimental-vm-modules jest --silent=false --runInBand --forceExit",

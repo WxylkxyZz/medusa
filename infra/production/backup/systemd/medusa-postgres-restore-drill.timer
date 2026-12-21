@@ -1,0 +1,12 @@
+[Unit]
+Description=Quarterly Medusa PostgreSQL isolated restore drill
+
+[Timer]
+OnCalendar=*-01,04,07,10-01 03:30:00 UTC
+RandomizedDelaySec=1h
+AccuracySec=1m
+Persistent=true
+Unit=medusa-postgres-restore-drill.service
+
+[Install]
+WantedBy=timers.target

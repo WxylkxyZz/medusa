@@ -34,6 +34,8 @@ services:
     build:
       context: ../..
       dockerfile: apps/backend/Dockerfile
+      args:
+        INCLUDE_LOCAL_FIXTURES: "true"
     environment: &backend-environment
       NODE_ENV: development
       DATABASE_URL: postgres://medusa:${POSTGRES_PASSWORD:-local-only-password}@postgres:5432/medusa?sslmode=disable
@@ -68,6 +70,8 @@ services:
     build:
       context: ../..
       dockerfile: apps/backend/Dockerfile
+      args:
+        INCLUDE_LOCAL_FIXTURES: "true"
     environment:
       <<: *backend-environment
       NODE_ENV: production
@@ -88,6 +92,8 @@ services:
     build:
       context: ../..
       dockerfile: apps/backend/Dockerfile
+      args:
+        INCLUDE_LOCAL_FIXTURES: "true"
     environment:
       <<: *backend-environment
       NODE_ENV: production
