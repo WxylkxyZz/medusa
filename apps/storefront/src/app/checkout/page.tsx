@@ -7,7 +7,7 @@ import { getCheckoutService, safeCheckoutError } from "@/lib/checkout-server"
 import { CheckoutIssueView, CheckoutNoActiveCartView, CheckoutEmptyCartView, CheckoutPageHeaderView, CheckoutUnavailableView } from "@/themes/default"
 
 export const dynamic = "force-dynamic"
-export const metadata: Metadata = { title: "Checkout foundation | B2C Store", robots: { index: false, follow: false } }
+export const metadata: Metadata = { title: "Checkout | B2C Store", robots: { index: false, follow: false } }
 
 export default async function CheckoutPage() {
   let state

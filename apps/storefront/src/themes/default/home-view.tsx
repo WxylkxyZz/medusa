@@ -8,7 +8,7 @@ export default function HomeView() {
         <h1 id="page-title">Product browsing</h1>
         <p className="lede">
           Browse products, compare available options, and view regional prices.
-          Save available options in your guest cart. Checkout and payment are not available yet.
+          Save available options in your guest cart and continue to checkout when you are ready.
         </p>
         <div className="hero-actions">
           <Link className="button" href="/store">

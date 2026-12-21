@@ -29,6 +29,7 @@ const messages = {
   "update-address": "Shipping address saved. Checkout refreshed.",
   "list-shipping-options": "Shipping options refreshed.",
   "select-shipping": "Shipping method saved. Checkout refreshed.",
+  "select-payment": "Payment method selected. Review your order before placing it.",
 } as const
 
 function verifyCheckoutOrigin(request: Request) {

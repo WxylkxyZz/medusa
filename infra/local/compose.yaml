@@ -47,6 +47,7 @@ services:
       AUTH_CORS: http://localhost:9000,http://localhost:8000
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-}
+      RESEND_API_URL: ${RESEND_API_URL:-}
       R2_ENDPOINT: ${R2_ENDPOINT:-}
       R2_REGION: ${R2_REGION:-auto}
       R2_FILE_URL: ${R2_FILE_URL:-}

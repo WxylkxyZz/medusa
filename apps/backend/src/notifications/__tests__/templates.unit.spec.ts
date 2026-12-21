@@ -1,3 +1,4 @@
+import { BigNumber } from "@medusajs/framework/utils"
 import {
   buildPasswordResetUrl,
   NotificationTemplate,
@@ -19,6 +20,27 @@ describe("notification templates", () => {
     expect(content.html).toContain("&lt;Unsafe&gt;")
     expect(content.html).not.toContain("<Unsafe>")
     expect(content.html).toContain("USD 19.50")
+  })
+
+  it("renders Medusa BigNumber totals in order confirmation content", () => {
+    for (const total of [
+      new BigNumber("15"),
+      { numeric: 15, raw: { value: "15.0000000000000000", precision: 20 } },
+    ]) {
+      const content = renderNotificationTemplate(
+        NotificationTemplate.ORDER_CONFIRMATION,
+        {
+          order_id: "order_123",
+          display_id: 42,
+          currency_code: "usd",
+          total,
+          items: [{ title: "Test Product", quantity: 1 }],
+        }
+      )
+
+      expect(content.text).toContain("Total: USD 15.00")
+      expect(content.html).toContain("<strong>Total:</strong> USD 15.00")
+    }
   })
 
   it("renders tracking details only when the URL is safe", () => {

@@ -1,14 +1,14 @@
 # B2C 独立站（Medusa）
 
-当前项目已有本地 npm workspace、Medusa Backend/Worker、Next.js Storefront、本地 PostgreSQL/Redis Compose、Dockerfile 和环境模板。Resend Notification Provider、订单确认/发货/密码重置模板与订阅器、本地 Store/Region/Sales Channel/Publishable API Key/测试商品 bootstrap 已实现并完成本地验证。Storefront 商品列表、详情、访客购物车和结账基础流程已实现，并用真实本地 Medusa 数据完成 HTTP/服务端渲染验证；购物车宿主机手动验收已按用户报告通过（非代理浏览器实测或逐项证明）。本地 shipping fixture 已实现并由连续两次 bootstrap 幂等创建，定义 USD 5.00 flat、Standard、5-7 days、not tax inclusive；真实 Storefront 联调已验证配送选项出现，且修复 subtotal 投影后，选择配送时 Items subtotal 为 USD 10.00、Shipping 为 USD 5.00、Estimated total 为 USD 15.00，刷新/复用 cookie 后保持，非法 option 会被拒绝且已选配送与金额不变。这不是最终 UI 设计；结账不等于订单完成，支付采集、Stripe、订单提交和最终购买仍未实现。
+当前项目已有本地 npm workspace、Medusa Backend/Worker、Next.js Storefront、本地 PostgreSQL/Redis Compose、Dockerfile 和环境模板。Resend Notification Provider、订单确认/发货/密码重置模板与订阅器、本地 Store/Region/Sales Channel/Publishable API Key/测试商品/Manual Payment Region 关联 bootstrap 已实现并完成本地验证。Storefront 商品列表、详情、访客购物车、地址/配送 Checkout、Manual Payment 下单和订单确认页已实现；真实本地 Playwright **6/6** 通过（5 项既有基线 + 1 项 Manual Payment 下单）。本地 shipping fixture 定义 USD 5.00 flat、Standard、5-7 days、not tax inclusive；Manual Payment 使用 Medusa 内置 `pp_system_default`，下单后由 Admin capture，未在线收款。Stripe 在线卡支付、最终品牌 UI、production/staging 和备份/恢复仍未实现。
 
-R2 文件 provider 已配置，先前真实 smoke test 已验证上传、公开 URL 访问、File Module 读取、删除以及删除后的拒绝访问。本轮已通过独立的 `medusa exec` / File workflow 上传合成 PNG，验证公开读取及本地商品图片关联，列表/详情 SSR 均输出真实图片标签；**宿主机手动验收已按用户报告通过（“已测试完成 没有问题”），非代理浏览器实测或逐项检查证明**。这不覆盖 Admin multipart 上传接口；媒体轮复用的旧 Backend 容器未启用 R2 上传配置，并在该轮清理时停止；后续购物车联调已再次启动原服务，当前状态见下文。Stripe 明确暂缓；CI 与 GHCR 镜像发布已建立（`.github/workflows/quality.yml`、`publish.yml`，发布 `medusa-backend`/`medusa-storefront` 的 `main` 与 `sha-<sha>` 标签），其中 `sha-1d7cf47…` 与最新的 `sha-f601b34…` 均已实拉并完成启动验证（见下文）；生产 migration/recovery scripts、Caddy、staging/production 部署、支付与订单闭环仍未实现。
+R2 文件 provider 已配置，真实 smoke test 已验证上传、公开 URL 访问、File Module 读取、删除以及删除后的拒绝访问；Admin HTTP multipart 上传接口仍未验证。Manual Payment 闭环已通过真实本地 Medusa、Admin HTTP API 和 Playwright 验收：订单生成后 payment status 为 `authorized`，Admin capture 后为 `captured`，fulfillment 后库存按默认流程扣减；Resend adapter 经本地兼容测试收件箱捕获订单确认和发货邮件。Stripe 在线卡支付明确暂缓；CI 与 GHCR 镜像发布已建立（`.github/workflows/quality.yml`、`publish.yml`，发布 `medusa-backend`/`medusa-storefront` 的 `main` 与 `sha-<sha>` 标签）；生产 migration/recovery scripts、Caddy、staging/production 部署仍未实现。
 
 ## 当前文档
 
-- [本地开发与验证](docs/local-development.md)：质量命令、运行时 key/bootstrap 设置、商品功能、shipping fixture 及验证边界。
+- [本地开发与验证](docs/local-development.md)：质量命令、运行时 key/bootstrap 设置、Manual Payment 与订单闭环、Resend 测试收件箱、商品功能、shipping fixture 及验证边界。
 - 本地验收快捷命令：`npm run local:acceptance -- start` → `npm run local:acceptance -- e2e` → `npm run local:acceptance -- stop`；脚本不会自动修改 Windows portproxy，key 只在受保护容器流程中注入。
-- [Storefront 可复用建站基座架构](docs/storefront-platform-architecture.md)：V1 已实现单站点的静态 default theme/presentation boundary，当前覆盖首页 HomeView、shell、catalog、product detail、商品嵌套 404、全局 404 占位基线、CatalogNotice 安全提示展示、cart、checkout、既有 cart/checkout loading 边界展示、shipping/returns policy View；明确 Adapter、public View Model、平台层与主题职责。第二站点、独立部署模板、按站点 CI/CD、版本兼容自动化和运行时主题切换仍未实现。
+- [Storefront 可复用建站基座架构](docs/storefront-platform-architecture.md)：V1 已实现单站点的静态 default theme/presentation boundary，当前覆盖首页 HomeView、shell、catalog、product detail、商品嵌套 404、全局 404 占位基线、CatalogNotice 安全提示展示、cart、checkout、订单确认页、既有 cart/checkout loading 边界展示、shipping/returns policy View；明确 Adapter、public View Model、平台层与主题职责。第二站点、独立部署模板、按站点 CI/CD、版本兼容自动化和运行时主题切换仍未实现。
 - [项目状态快照](docs/project-status-snapshot.md)：当前未提交工作区的只读快照，不代表已提交或已发布状态。
 - [许可证](LICENSE) 与 [NOTICE](NOTICE)：MIT 授权；NOTICE 说明从 `medusajs/dtc-starter` 改编的有限概念。
 - [架构图](B2C%20独立站架构图.html)：运行架构、构建部署、版本更新、数据备份和常见问题。
@@ -23,9 +23,18 @@ R2 文件 provider 已配置，先前真实 smoke test 已验证上传、公开 
 - InstaBox、云端浏览器和远程 Linux 调试机：不再使用
 - Backend、Storefront、Docker、Compose 和基础质量脚本已创建；不新增搜索服务或搜索框
 
+### Manual Payment 与订单闭环（2026-12-21，已验证）
+
+- **支付方式：** Medusa 2.23 默认加载的 Manual Payment Provider（`pp_system_default`）；`bootstrap-local` 幂等保留既有 provider 并把 Manual 关联到当前 US/USD Region。
+- **Storefront：** Checkout 采集必需邮箱、地址和配送方式；从 `GET /store/payment-providers` 动态加载当前 Region 已启用支付方式。Manual 诚实显示为 **Pay later / Bank transfer**，不写成在线支付。
+- **下单链路：** 同源 `/api/checkout/orders` 使用 HttpOnly cart cookie，执行 create/reuse payment collection → init session → complete cart；成功后设置短期 HttpOnly `medusa_guest_order` 并清除 cart cookie，跳转 `/checkout/confirmation`。确认页只显示订单号、金额、行项目和配送方式，不把内部 order ID、邮箱、地址或 payment session 放进 URL/客户端 props。
+- **防重与错误：** 客户端继续使用共享 Web Lock、ref 与 disabled/`aria-busy` 双门控，不自动重试；Medusa 同 cart complete 重试返回同一订单；库存不足返回安全 409 且不生成订单；已完成 cart 不能再改。错误分类保持地址、支付、库存、配置、后端和 uncertain 的区分。
+- **真实本地验收：** Playwright **6/6**；Admin API 完成 capture 与 fulfillment；Manual 订单 `payment_status: authorized` → capture 后 `captured`、fulfillment 后 `fulfilled`；库存预留/扣减符合默认流程；订单确认邮件与发货邮件经 Resend adapter + 本地测试收件箱捕获，确认邮件包含订单号和 `USD 15.00` 总额；重复 complete 不产生重复订单或重复 `order.placed` 通知。
+- **边界：** Manual 不实际在线扣款，线下确认收款后由 Admin capture；Stripe/Elements、支付 webhook、客户账户、订单历史、搜索、Caddy、staging/production 与备份恢复仍未实现，最终 UI 仍为临时功能 baseline。
+
 ### Storefront V1 presentation boundary
 
-当前只落地一个单站点静态 `default` theme boundary，包含 `/store` catalog View、`/store/[handle]` 的 `ProductDetailView`、Cart 与 Checkout presentation View、共享 layout 壳层、品牌 tokens 和严格 type-only 的 public-model contract。Controller 仍负责真实 Store API 获取、错误处理和公开 View Model 组装；详情路由继续负责动态渲染、404、metadata、canonical URL 与 JSON-LD。Cart 仍由 `app/cart/page.tsx` 服务端读取/恢复，`CartContents` / `useCartMutation` 控制客户端交互。Checkout 中 `CheckoutForm` 保持 client-side interaction controller，负责地址/配送状态与 mutations；default theme `CheckoutView` 只负责展示。服务端 `/checkout` controller 仍加载状态并处理恢复分支；无活动购物车与空购物车两处视觉分支委托 default theme `CheckoutNoActiveCartView`、`CheckoutEmptyCartView`，unavailable 与 saved-cart issue 展示也委托主题 View。Cart/Checkout 的服务不可用与 issue markup 由主题展示，安全错误映射、issue 判定及优先级仍归路由/controller；Cart 的 `ResetCart` 客户端 mutation 由 controller 作为 ReactNode slot 提供；其警告文案、按钮和反馈展示现委托 default theme `ResetCartView`，`ResetCart`/`useCartMutation` 仍是拥有 reset mutation、Web Locks、pending/uncertain 门控与 router refresh 的客户端 controller。retry/link 语义、分支顺序、服务读取、metadata、dynamic 与 `StoreLayout` 不变，ready CheckoutForm 和 Cart 正常 ready 展示不变。平台层继续拥有 transport、运行时配置、cookie/Origin、Web Locks、mutation、SEO 和金额语义；主题只拥有布局、文案、组件展示和品牌 tokens。`/shipping`、`/returns` 的展示已委托 default theme 的 `ShippingView`、`ReturnsView` 和共享 `PolicyShell`；路由仍拥有数据获取、policy resolution、动态渲染与 metadata，并通过既有 `StoreLayout` 保持单一壳层。View 仅接收最小展示 props（区域仅投影所需公开字段），不接管运行时配置、政策发布判定或业务规则，原文案与规则不变。首页根路由同步委托无 props 的 `HomeView`，保留独立 `main.page-shell`，不使用 `DefaultThemeLayout` 或 `StoreLayout`；根布局、metadata 与既有 CSS 未改动。主题边界测试现覆盖 homepage/shell/catalog/product detail/商品嵌套 404/cart/checkout/shipping/returns；真实 multisite 仍待实现。商品嵌套 not-found 展示已委托 `ProductNotFoundView`，404 判定仍归平台；`CatalogNotice` 的展示已委托 `CatalogNoticeView`，而 `components/catalog-notice.tsx` 保留 unknown-error 处理、`CatalogError` 分类、安全 `catalogErrorMessage` 映射与分页感知重试 URL 的生成，路由/controller 边界不变；购物车/结账的服务端恢复与交互控制未迁入主题，不能据此保证全站 UI-only 替换。全局未匹配 URL 另有 `app/not-found.tsx` 占位基线：由 `GlobalNotFoundView` 在一个 `DefaultThemeLayout` 壳层内渲染中性文案与 `/store`、`/` 两个链接，属占位/基线实现，不是最终品牌/UI 设计；商品专属嵌套 not-found 仍是独立的、只继承 `/store` layout 的另一条边界。
+当前只落地一个单站点静态 `default` theme boundary，包含 `/store` catalog View、`/store/[handle]` 的 `ProductDetailView`、Cart 与 Checkout presentation View、`/checkout/confirmation` 的 `OrderConfirmationView`、共享 layout 壳层、品牌 tokens 和严格 type-only 的 public-model contract。Controller 仍负责真实 Store API 获取、错误处理和公开 View Model 组装；详情路由继续负责动态渲染、404、metadata、canonical URL 与 JSON-LD。Cart 仍由 `app/cart/page.tsx` 服务端读取/恢复，`CartContents` / `useCartMutation` 控制客户端交互。Checkout 中 `CheckoutForm` 保持 client-side interaction controller，负责邮箱/地址/配送/支付方式状态、selection mutations 与提交订单；default theme `CheckoutView` 只负责展示。服务端 `/checkout` 与 `/api/checkout/orders` controller 仍负责真实状态读取、payment collection/session、cookie 交付和恢复分支；无活动购物车与空购物车两处视觉分支委托 default theme `CheckoutNoActiveCartView`、`CheckoutEmptyCartView`，unavailable 与 saved-cart issue 展示也委托主题 View。Cart/Checkout 的服务不可用与 issue markup 由主题展示，安全错误映射、issue 判定及优先级仍归路由/controller；Cart 的 `ResetCart` 客户端 mutation 由 controller 作为 ReactNode slot 提供；其警告文案、按钮和反馈展示现委托 default theme `ResetCartView`，`ResetCart`/`useCartMutation` 仍是拥有 reset mutation、Web Locks、pending/uncertain 门控与 router refresh 的客户端 controller。retry/link 语义、分支顺序、服务读取、metadata、dynamic 与 `StoreLayout` 保持不变。平台层继续拥有 transport、运行时配置、cookie/Origin、Web Locks、payment/order mutation、SEO 和金额语义；主题只拥有布局、文案、组件展示和品牌 tokens。`/shipping`、`/returns` 的展示已委托 default theme 的 `ShippingView`、`ReturnsView` 和共享 `PolicyShell`；路由仍拥有数据获取、policy resolution、动态渲染与 metadata，并通过既有 `StoreLayout` 保持单一壳层。View 仅接收最小展示 props（区域仅投影所需公开字段），不接管运行时配置、政策发布判定或业务规则，原文案与规则不变。首页根路由同步委托无 props 的 `HomeView`，保留独立 `main.page-shell`，不使用 `DefaultThemeLayout` 或 `StoreLayout`；根布局、metadata 与既有 CSS 未改动。主题边界测试现覆盖 homepage/shell/catalog/product detail/商品嵌套 404/cart/checkout/order confirmation/shipping/returns；真实 multisite 仍待实现。商品嵌套 not-found 展示已委托 `ProductNotFoundView`，404 判定仍归平台；`CatalogNotice` 的展示已委托 `CatalogNoticeView`，而 `components/catalog-notice.tsx` 保留 unknown-error 处理、`CatalogError` 分类、安全 `catalogErrorMessage` 映射与分页感知重试 URL 的生成，路由/controller 边界不变；购物车/结账的服务端恢复与交互控制未迁入主题，不能据此保证全站 UI-only 替换。全局未匹配 URL 另有 `app/not-found.tsx` 占位基线：由 `GlobalNotFoundView` 在一个 `DefaultThemeLayout` 壳层内渲染中性文案与 `/store`、`/` 两个链接，属占位/基线实现，不是最终品牌/UI 设计；商品专属嵌套 not-found 仍是独立的、只继承 `/store` layout 的另一条边界。
 
 **V1 首片最终验证（2026-11-28，运行报告）：** `theme-boundary.test.mjs` 的 14 个测试覆盖实际 `CatalogView`/layout/`ProductImage` 的 React 静态渲染、价格、链接、ARIA、分页、空目录/超页、nullable 数据、单一壳层和 import 边界。Storefront tests、lint、typecheck、production build 均通过；根 `npm test` 为 **27 Backend + 149 Storefront = 176**。production Next HTTP/SSR 使用本地 GET-only 内存 stub，已验证有商品/末页/超页/空目录、安全上游错误及无 cookie 的 `/cart`、`/checkout` 均返回 200、含预期可见内容且只有一个壳层；响应引用的编译 CSS 返回 200，六个 token 定义齐全、无未解析本地 token import。这不是浏览器/hydration 验证，也不是新的真实 Medusa E2E，不替代下文历史真实联调。报告确认两个临时进程已停止、端口关闭、临时文件移除；未使用数据库、Docker、真实 key/provider/用户 `.env` 或业务写入。本次文档整理未重跑质量命令或启动服务。
 
@@ -65,7 +74,7 @@ R2 文件 provider 已配置，先前真实 smoke test 已验证上传、公开 
 
 专项 `theme-boundary.test.mjs` **95/95**、根测试 **232/232**（Backend 27）通过；lint、typecheck、placeholder-only production build、隔离 Compose 配置、`git diff --check` 与未跟踪文件空白扫描均通过。测试覆盖精确 add payload、selection/purchase gating、markup、ARIA、form behavior、pending/uncertain disabling 与 controller/View 边界。未做浏览器、hydration、交互事件、视觉或 live Medusa 验证；本次仅更新文档并执行最终 diff/status/空白检查，不重跑门禁、不改源码/env/CLAUDE、不启动服务、不暂存、提交或推送。
 
-第二个站点尚未部署或验收；独立站点部署模板、按站点 CI/CD、版本兼容自动化和运行时主题切换也尚未实现。当前 CI 仍构建/发布 Backend 与 Storefront 两个镜像，Storefront-only 发布门禁留待后续。该边界不代表最终品牌视觉或全站页面迁移完成；本轮 theme 改动仍为 `main` / `39ace3f` 上的未提交工作区改动，未 commit/push。
+第二个站点尚未部署或验收；独立站点部署模板、按站点 CI/CD、版本兼容自动化和运行时主题切换也尚未实现。当前 CI 仍构建/发布 Backend 与 Storefront 两个镜像，Storefront-only 发布门禁留待后续。该边界不代表最终品牌视觉或全站页面迁移完成；上述为历史主题改动记录，当前工作区状态见本页顶部与 2026-12-21 记录。
 
 ## Storefront 商品浏览：实现与验证
 
@@ -76,7 +85,7 @@ R2 文件 provider 已配置，先前真实 smoke test 已验证上传、公开 
 - 服务端运行时读取后端地址和 publishable key，按国家解析真实 Region，请求携带 `region_id`、`country_code`。两条商品路由动态渲染，API 不缓存；构建不需要可用 Backend。
 - 成功查询但没有商品才返回 404；配置、区域及上游服务故障分别显示安全提示，不冒充空目录或商品不存在。图片仅接受 HTTP(S) URL，由浏览器直接加载，不经过服务端图片代理。
 
-**自动化验证（购物车/结账/SEO 实现及复核运行报告）：** 根 lint、typecheck、`npm test` 通过，Backend 27 个、Storefront 138 个离线测试，共 165 个。覆盖商品边界、购物车金额/数量、cookie/Origin、行归属、区域/渠道、失效购物车、地址校验、配送选项归属与写入、subtotal/配送金额投影、非重试写入及 Web Locks 协调、SEO robots/sitemap、JSON-LD/Open Graph 元数据、shipping/returns policy 状态和支付调用不发生等；不是浏览器 E2E。复核报告记录完整根 workspace build 在占位公开配置和不可达 Backend 下通过，包含 Backend、Admin 与 Storefront，无 Backend 构建失败；运行报告另记录 fresh Storefront production build 通过。商品、购物车、结账、robots 和 sitemap 路由保持动态。编译检查确认运行时环境读取保留，运行报告检查响应及客户端 JS 未见测试的 key/Backend 配置标记；这不是对所有可能泄漏的穷尽证明。
+**自动化验证（当前基线）：** 根 lint、typecheck、`npm test` 与占位公开配置下的完整 build 通过；当前离线测试为 Backend **36**、Storefront **265**，真实本地 Playwright 为 **6** 项（含 Manual Payment 下单）。覆盖商品边界、购物车金额/数量、cookie/Origin、行归属、区域/渠道、失效购物车、地址/邮箱校验、配送选项归属、付款 provider 白名单、payment collection/session、complete union、订单确认页隐私、库存不足、同 cart 幂等重试、非自动重试写入、Web Locks、SEO robots/sitemap、JSON-LD/Open Graph 及 shipping/returns policy 状态。这个验证不等同于最终视觉或多站点验收。
 
 **真实本地运行观察：** 前序验证已覆盖 USD 10、库存 10、SKU `TEST-001`、Size `One Size`、空分页、无效页码回退、缺失商品 404/noindex 和 Backend 停止后的安全提示。当时禁用外部邮件/R2、商品无图片。本轮在保留原媒体快照后，仅关联一张合成 PNG 到 `test-product` 的 `images`/`thumbnail`；上传、公开 GET `200 image/png` 及字节一致性来自运行代理报告，Store API 关联和列表/详情图片标签也已验证。另建独立双变体验收商品（Small USD 11 / Medium USD 17），不改原商品变体。独立复核确认 `127.0.0.1:8000` 为 production Storefront 进程，列表和两个详情确实有商品而非配置错误页，空页 200、缺失商品 404；本轮运行报告的响应及 19 个客户端 JS 检查未见 key/内部地址泄漏。未进行支付、邮件或下单。
 
@@ -105,21 +114,16 @@ R2 文件 provider 已配置，先前真实 smoke test 已验证上传、公开 
 
 **本次复核与文档更新边界：** 仅执行只读进程/端口、Docker、Windows 注册表及受保护保存证据核对，并更新本页和本地开发文档；未重启服务、重复删除、查询实时数据库、访问 R2、执行 cart 写入或浏览器操作，未重跑测试/lint/typecheck/build。前序重试实际执行的软删除与本次独立只读复核区分记录；没有外部邮件、支付或 R2 操作。上列质量、HTTP 与手动验收结果仍为前序证据；未改真实环境、`CLAUDE.md`、源码或 Git 历史，未 commit/push。
 
-## 结账基础流程：实现、验证与边界
+## 结账与 Manual Payment 订单闭环
 
-结账基础流程已实现，但**不等于订单完成**。`/cart` 已链接到 `/checkout`；店面通过受保护的 cart cookie 和同源 `/api/checkout` 处理结账变更，不把 cart 身份交给客户端，也不绕过 Storefront 直接写 Medusa。
+Checkout 已实现邮箱/地址、真实 shipping option、动态 payment provider 列表、payment collection/session、complete cart 与订单确认页；Manual Payment 阶段一已打通订单，但**不等于在线收款**。
 
-- 地址收集和更新已实现：服务端仅接受允许的地址字段，做类型、长度、控制字符和国家代码校验，并校验国家与真实 Region 一致；可将同一地址作为 billing address，通过 Medusa cart API 持久化。配置缺失、区域不匹配、上游错误、缺失/已完成购物车和写入结果不确定时显示安全状态，不自动重试非幂等写入。
-- 配送处理使用 Medusa 返回的真实 shipping options，做安全投影；选择前在服务端重新确认选项属于当前 cart/Region，随后通过真实 API 持久化 shipping method。金额按 Medusa 主货币单位和实际币种显示，并明确标为估算值；不会虚构免费或 Standard Shipping 选项。本地 shipping fixture（USD 5.00 flat、Standard、5-7 days、not tax inclusive）已由连续两次 bootstrap 幂等创建，真实运行时已验证 Standard Shipping 出现、选择后运费和 Cart 总额更新。
-- Payment 区域只显示当前不可用状态。没有 payment collection、payment session、Stripe、complete、order submission 或最终购买调用；现有通知模板/订阅器也不代表下单闭环已打通。
-
-**结账基础流程历史离线验证：** 当时根 lint、typecheck、`npm test` 和占位公开配置下的 build 已通过；该轮门禁为 Backend 27 个、Storefront 135 个，共 162 个测试（结账基础流程测试仍含地址规范化/校验、Region/country 边界、请求与安全边界、shipping option 投影和归属校验、subtotal/配送金额投影、错误状态、Web Locks、写入结果核对，以及 payment/order API 不被调用）。这些是离线测试，不是浏览器 E2E。
-
-**真实本地 HTTP 集成：** 使用 production Storefront、真实本地 Medusa 和隔离 cart cookie 联调。提交有效地址后，Storefront 成功返回，Medusa cart 读回确认 shipping address 和同一 billing address 已持久化；cart 仍未完成且仍只有一个商品，刷新并重新使用 cookie 后商品、地址和价格保持正确。提交 malformed country code `USA` 返回安全的 HTTP 400，地址和商品行不变。真实 shipping-options 请求返回 1 个 Standard Shipping 选项（USD 5.00、5-7 day transit、非含税）；subtotal 修复后，Storefront 投影 Medusa 的 `item_subtotal`，以 **Items subtotal (before tax)**、**Shipping** 和 **Estimated total reported by store** 显示 USD 10.00、USD 5.00、USD 15.00。这里的 `cart.subtotal` 仍是 Medusa 含配送的 subtotal（USD 15.00），不能拿来填 Items subtotal；刷新/复用 cookie 后配送方式与金额保持。不存在的 option ID 返回安全 409，已选配送方式与金额不变。Payment 区域显示不可用，Backend 日志未发现 payment collection、payment session、complete、order、Resend 或 R2 路由调用；隔离的 Backend 不可达验证显示安全的 unavailable 状态/HTTP 503，不泄漏内部地址或 key。
-
-**浏览器证据边界与未解决限制：** 本轮未发现可用的本地 Chromium/Chrome，未验证 checkout 的 hydration、点击交互、视觉响应式或 Console；此前用户报告通过的商品/购物车手动验收不包含 checkout，不能当作 checkout 浏览器 E2E。支付采集、Stripe、订单提交、最终购买及其真实 provider/浏览器验证仍明确留待后续。
-
-**本轮运行接受结果：fixture 幂等创建和配送选项选择均通过。** 受控迁移成功后重建并启动当前 Backend/Worker，连续运行本地 bootstrap 两次均成功；确认 1 个 `US Warehouse Shipping` fulfillment set、`us` service zone、`manual_manual` provider 关联、`Standard Shipping` option 和 `Local Test Product Shipping` profile。Storefront 对一次性 cart 成功写入地址并返回配送选项；选择后 USD 5.00 运费被持久化，修复后的页面以 Items subtotal (before tax)、Shipping、Estimated total reported by store 显示 USD 10.00、USD 5.00、USD 15.00，刷新/复用 cookie 后保持；无效 option ID 被安全拒绝且已选配送方式与金额不变。Storefront 地址写入、robots/sitemap、shipping/returns、商品 JSON-LD/Open Graph 检查通过；cart 已按精确 ID 软删除，临时 key 已移除，服务与端口均已停止；未调用 payment、Resend、R2 或订单接口。
+- **地址与邮箱：** 服务端严格校验允许字段、长度、控制字符、国家代码和邮箱格式；国家必须与真实 Region 一致，可将同一地址作为 billing address，通过 Medusa cart API 持久化。失败状态映射为安全错误，不自动重试非幂等写入。
+- **配送：** 使用真实 Medusa shipping options 并做安全投影；服务端重新确认选项归属和库存状态后写入 shipping method。金额使用 Medusa 主货币单位，区分 Items subtotal、Shipping 与 Estimated total；本地 fixture 为 USD 5.00 flat、Standard、5-7 days、not tax inclusive。
+- **支付方式：** 从 `GET /store/payment-providers` 动态读取当前 Region 已启用 provider；Medusa 内置 `pp_system_default` 显示为 **Pay later / Bank transfer**，并说明会在下单后发送付款说明，不写成在线支付；未知 provider 显示为暂不可用。
+- **下单与确认：** 同源 `/api/checkout/orders` 从 HttpOnly cart cookie 校验邮箱、地址、配送、库存和 provider，执行 create/reuse payment collection → init session → complete cart；成功后设置短期 HttpOnly `medusa_guest_order` 并清除 cart cookie，跳转 `/checkout/confirmation`。确认页展示订单号、金额、行项目和配送方式，不暴露内部 order ID、邮箱、地址或 payment session。
+- **幂等与错误：** 使用共享 Web Lock、ref/disabled/`aria-busy` 双门控且不自动重试；同 cart 重试返回同一订单，库存不足返回安全 409 且不建单，已完成 cart 拒绝复用；支付拒绝、地址缺失、配置和后端错误分别处理。
+- **验证与边界：** 真实本地 Playwright **6/6**，Admin capture/fulfillment、库存扣减、Resend 测试收件箱确认/发货邮件、重复提交和库存竞争均已验收。Manual 不实际在线扣款，由 Admin capture 确认收款；Stripe/Elements、在线卡 webhook、客户账户、订单历史、搜索、最终 UI、Caddy、staging/production 和备份恢复仍未实现。
 
 ## SEO 与公开政策页面
 
@@ -150,7 +154,8 @@ R2 文件 provider 已配置，先前真实 smoke test 已验证上传、公开 
 - Supabase PostgreSQL
 - Upstash Redis
 - Cloudflare R2
-- Stripe 测试支付（暂缓接入）
+- Medusa Manual Payment Provider（阶段一已接入；线下 capture）
+- Stripe 测试支付（阶段二，当前暂缓）
 - Resend 邮件通知
 - staging 彩排、受控迁移、异地备份和站外监控
 
@@ -166,7 +171,7 @@ R2 文件 provider 已配置，先前真实 smoke test 已验证上传、公开 
 
 这几个步骤要分开看：Docker 和 GitHub 基线已可用，但 CI 产物不等于可上线。
 
-- **GitHub 源码版本管理**：`origin`（`github.com/WxylkxyZz/medusa`）已配置，远端 `main` 的已推送基线为 `f601b34`；当前工作区包含未提交的应用与文档改动，本地 `main` 未设置 upstream tracking，后续推送仍需显式指定 `origin main`。源码版本管理与正式发布准备度分开判断；新增提交/推送仍需明确请求。
+- **GitHub 源码版本管理**：`origin`（`github.com/WxylkxyZz/medusa`）已配置，`main` 与 `origin/main` 的已推送基线为 `9b256ec`；当前工作区包含未提交的 Manual Payment、Storefront 和文档改动，本地 `main` 未设置 upstream tracking，后续推送仍需显式指定 `origin main`。源码版本管理与正式发布准备度分开判断；新增提交/推送仍需明确请求。
 - **本地 Docker**：Backend/Storefront Dockerfile 和 Compose 已存在，`docker compose -f infra/local/compose.yaml up --build -d` 用于本地构建和联调，不是 GHCR 发布流程。当前 Compose Storefront 启动开发模式；上面的 production build 验证是单独运行的。
 - **CI/GHCR**：已建立。`quality.yml` 在 PR、`main` push 和 `workflow_call` 时运行 `npm ci`、Compose 校验、lint、typecheck、`npm test` 与完整构建（仅公开占位构建变量）；`publish.yml` 以 `quality` 为门禁，在 `main` push 和手动触发时推送 `ghcr.io/wxylkxyzz/medusa-backend`、`ghcr.io/wxylkxyzz/medusa-storefront` 的 `sha-<sha>` 与 `main` 标签。最新 `sha-f601b34…` 两个镜像已从 GHCR 实拉并做启动验证：Backend 从空库迁移成功后 `/health` 与 Admin 返回 200；Storefront `/store` 与 `/cart` 返回 200、以非 root `node` 用户运行，Backend 不可达时显示安全降级提示。验证用的临时容器、网络和镜像已清理，并已 `docker logout ghcr.io`。较早的 `sha-1d7cf47…` 也有同等的实拉启动验证。`main` 无分支保护；`npm audit` 告警仍为 24 项（1 high、23 moderate）未处理。
 - **staging/production**：仍需 staging 彩排、受控迁移、管理员 bootstrap、健康检查和回滚/备份验证。生产不能照搬本地 Compose 或本地默认密钥。
@@ -175,11 +180,11 @@ R2 文件 provider 已配置，先前真实 smoke test 已验证上传、公开 
 
 ## 当前待办
 
-1. 商品媒体与购物车宿主机手动验收均已按用户报告通过，不是代理浏览器逐项证明；商品媒体轮及购物车轮清理重试已完成。两个空测试 cart 已精确软删除（非物理清除），Windows 转发规则由用户手动移除且经只读检查确认不存在；预览、转发进程与服务已停止，原容器、网络、数据库卷及原有业务数据保留，无待重试的上述清理项。最终 UI 设计单独推进。
-2. 商品媒体的受控 workflow 上传、公开读取、测试商品关联与 SSR 已验证；继续补齐 Admin HTTP multipart 认证上传接口验证及媒体集成回归测试，不能据此宣称 Admin 上传已就绪。浏览器逐项与 DevTools 证据未独立留存。
-3. 访客购物车及离线/真实 Storefront HTTP 集成已实现并验证，宿主机手动验收已按用户报告通过；结账基础流程（地址收集/更新、真实 shipping option 查询/校验及写入逻辑）已实现，离线测试和本地 HTTP 地址/配送联调通过。本地 shipping fixture（USD 5.00 flat、Standard、5-7 days、not tax inclusive）已实现，bootstrap 连续两次幂等通过，配送选择使页面以 Items subtotal (before tax)、Shipping、Estimated total reported by store 显示 USD 10.00、USD 5.00、USD 15.00 并在刷新后保持；非法 option 被安全拒绝且已选配送与金额不变。结账不等于订单完成；支付采集、Stripe、订单提交和最终购买仍未实现。购物车数量徽标也不在当前范围。继续补充通知失败/重试和更多业务场景，通知模板测试不代表下单已打通。
-4. **Stripe 测试支付暂不接入**，后续单独评估；不新增搜索。
-5. CI/GHCR 与最新镜像的实拉启动验证均已建立/完成；待办转为补齐 Caddy、staging、备份恢复、生产发布流程与依赖审计处置（当前 24 项告警）。
+1. Manual Payment 阶段一闭环已完成：Checkout 动态支付方式、payment collection/session、complete cart、订单确认页、防重复提交、库存不足错误、Admin capture/fulfillment 和 Resend 测试收件箱邮件均已真实验收。Manual 仍不是线上收款，线下收款确认由 Admin capture 完成。
+2. **Stripe 阶段二暂不接入**：待账户/密钥就绪后安装 `@medusajs/payment-stripe`、接 Stripe Elements、webhook 签名校验与测试模式验收；不要改订单完成链路或写成已在线支付。不新增搜索。
+3. 商品媒体的受控 workflow 上传、公开读取、测试商品关联与 SSR 已验证；继续补齐 Admin HTTP multipart 认证上传接口验证及媒体集成回归测试，不能据此宣称 Admin 上传已就绪。
+4. 继续补齐发货通知时机/追踪号、通知失败重试、订单查询/账户等业务能力，以及最终品牌 UI；当前 UI 仍为临时功能 baseline。
+5. CI/GHCR 与镜像发布已建立；待办转为补齐 Caddy、staging、受控迁移、备份恢复、生产发布流程与依赖审计处置（当前 24 项告警）。
 
 ## 质量命令
 
@@ -196,7 +201,7 @@ NEXT_PUBLIC_BASE_URL=http://localhost:8000 \
 npm run build
 ```
 
-以上公开值只用于构建检查；运行时必须注入真实本地 bootstrap 产生的 publishable key 和匹配的区域/渠道配置，不能把 `pk_build_placeholder` 当作可用凭据。设置方式见[本地开发与验证](docs/local-development.md)。
+以上公开值只用于构建检查；运行时必须注入真实本地 bootstrap 产生的 publishable key 和匹配的区域/渠道配置，不能把 `pk_build_placeholder` 当作可用凭据。当前离线门槛为 Backend **36** + Storefront **265**；真实本地 Playwright 为 **6** 项。设置方式见[本地开发与验证](docs/local-development.md)。
 
 **官方 DTC shell 临时适配（2026-11-30，stage 3 已验证）：** 仅调整 default theme 的 layout/tokens 及共享 CSS presentation，采用官方 DTC starter 的临时视觉方向；平台/controller、真实数据读取、路由、既有链接和支付等待行为保持不变。shell 合约确认保留一个 skip link、header、命名主导航、`main#main-content.store-shell`、footer 及现有路由链接，并保留 `Payment not configured`。未新增国家路由、账号、搜索、collections、依赖或客户端平台逻辑；这是临时 UI baseline，不是最终品牌设计。
 
@@ -219,3 +224,5 @@ npm run build
 **完整 Playwright 套件已修正并复跑：** Chromium Playwright 共 **5 tests，5 passed，0 failed**：`browser-runtime.spec.ts` 1、`app-smoke.spec.ts` 2、`catalog-cart.spec.ts` 1、`checkout.spec.ts` 1。`catalog-cart.spec.ts` 已将过时的 `region` selector 改为当前可访问的 `complementary` Cart summary landmark；测试在 teardown 前 best-effort 通过 UI 移除购物车行，并清理 cookies、localStorage、sessionStorage。诊断断言中的 page errors 与非资源 console errors 均为 0。此前失败运行可能遗留的 disposable 匿名 cart 无法识别，未按 ID 删除，未做广泛数据库清理。Storefront typecheck、lint 与 `git diff --check` 均通过；本轮未启动或停止服务、未读取或打印 key。该证据不等于 Stripe/payment/order completion，也不覆盖最终视觉、多 viewport、hydration 或完整浏览器 QA；未调用 Stripe、订单完成、邮件或 R2。
 
 **Shipping/Returns 官方 DTC 临时视觉适配（2026-12-01，已验证）：** `ShippingView`、`ReturnsView` 与共享 `PolicyShell` 采用官方 DTC starter 方向的临时 policy presentation：清晰 heading hierarchy、`aria-labelledby`、区域 metadata、语义化 policy card rows、响应式堆叠、focus-safe back link 与共享 policy spacing。policy resolver、Region/error 分支、动态渲染、metadata、`getStore`、`StoreLayout` 与 routes/controller 边界保持不变；USD fallback 仍精确为 `$5.00`、standard service、`5-7 days`、taxes not included，returns optional fields 与 unpublished 状态不变。专项 theme tests **96 passed, 0 failed**；根测试 **Backend 27、Storefront 233**，lint、typecheck、隔离 Compose config、占位配置完整 build、`git diff --check` 与未跟踪文件 whitespace scan 均通过。未做 policy 浏览器 E2E、视觉/hydration 或 live HTTP 验证；最终 UI、Stripe/payment/order、production/staging 与 multisite/runtime theme switching 继续等待。本次仅更新文档，未改源码/env/CLAUDE、未启动服务、未 commit/push。
+
+**Manual Payment 与订单闭环（2026-12-21，已验证）：** Backend 在本地 bootstrap 中把 Medusa 内置 `pp_system_default` 幂等关联到 US/USD Region，并保留已有 provider；Resend 模板支持 Medusa `BigNumber` 总额，订单确认邮件包含订单号与 `USD 15.00` 总额。Storefront 新增必需邮箱、动态支付方式查询、诚实 Manual 文案、payment collection/session、`/api/checkout/orders` 同源下单、短期 HttpOnly order cookie、`/checkout/confirmation` 订单确认页及同 cart 幂等重试；订单 ID、邮箱、地址、payment session 不进入 URL/客户端公开模型。真实验收完成 6 项 Playwright（5 基线 + Manual Payment）；Admin API 完成 capture 与 fulfillment（订单 `pending`/支付 `authorized` → capture 后 `captured` → fulfillment 后 `fulfilled`）；TEST-001 库存按默认流程扣减、fulfillment 后预留归零；Resend adapter 经本地兼容测试收件箱捕获订单确认与发货邮件；重复 complete 返回同一订单且不重复 `order.placed` 通知；库存竞争失败返回安全 409、失败 cart 不生成订单。离线测试为 Backend **36** + Storefront **265**。边界仍为：Manual 线下收款，Stripe/Elements、客户账户、搜索、最终 UI、Caddy、staging/production 与备份恢复未完成。

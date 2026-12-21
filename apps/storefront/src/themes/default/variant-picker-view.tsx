@@ -69,7 +69,7 @@ export function VariantPickerView({ options, variants, matches, selection, expli
       </form>
       <CartFeedbackView pending={pending} result={result} />
       <p><Link href="/cart">View cart</Link></p>
-      <p className="muted small">Availability may change. Checkout and payment are not available yet.</p>
+      <p className="muted small">Availability may change. Confirm details during checkout.</p>
       <noscript><p>Enable JavaScript to choose product options and view variant availability.</p></noscript>
     </section>
   )

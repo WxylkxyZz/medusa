@@ -20,10 +20,16 @@ import {
   linkSalesChannelsToStockLocationWorkflow,
   updatePricePreferencesWorkflow,
   updateProductsWorkflow,
+  updateRegionsWorkflow,
   updateShippingOptionsWorkflow,
   updateStoresWorkflow,
 } from "@medusajs/core-flows"
 import { Modules } from "@medusajs/framework/utils"
+import {
+  LOCAL_PAYMENT_FIXTURE,
+  mergeRegionPaymentProviders,
+  paymentProviderAssociationProblems,
+} from "./payment-fixture"
 import {
   LOCAL_SHIPPING_FIXTURE,
   buildFixtureShippingOptionInput,
@@ -127,6 +133,7 @@ async function runBootstrap({ container }: { container: MedusaContainer }) {
     "name",
     "currency_code",
     "countries.*",
+    "payment_providers.id",
   ])
   let region = findByName(regions, ["United States"])
   if (!region) {
@@ -138,6 +145,7 @@ async function runBootstrap({ container }: { container: MedusaContainer }) {
             currency_code: "usd",
             countries: ["us"],
             automatic_taxes: false,
+            payment_providers: [LOCAL_PAYMENT_FIXTURE.providerId],
           },
         ],
       },
@@ -147,7 +155,12 @@ async function runBootstrap({ container }: { container: MedusaContainer }) {
   const regionId = requiredId(region, "United States region")
   if (!Array.isArray(region?.countries)) {
     region = (
-      await listEntities(container, "region", ["id", "currency_code", "countries.*"])
+      await listEntities(container, "region", [
+        "id",
+        "currency_code",
+        "countries.*",
+        "payment_providers.id",
+      ])
     ).find((item) => asString(item.id) === regionId)
   }
 
@@ -170,6 +183,47 @@ async function runBootstrap({ container }: { container: MedusaContainer }) {
     throw new MedusaError(
       MedusaError.Types.INVALID_DATA,
       "The United States region is not configured for country us"
+    )
+  }
+
+  const paymentProviderId = LOCAL_PAYMENT_FIXTURE.providerId
+  const loadRegionWithPaymentProviders = async (): Promise<Entity | undefined> =>
+    (await listEntities(container, "region", [
+      "id",
+      "payment_providers.id",
+    ])).find((item) => asString(item.id) === regionId)
+
+  let regionWithPaymentProviders = await loadRegionWithPaymentProviders()
+  const paymentProviderMerge = mergeRegionPaymentProviders(
+    regionWithPaymentProviders?.payment_providers,
+    paymentProviderId
+  )
+  if (paymentProviderMerge.problems.length) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `Local bootstrap could not resolve the United States region payment providers: ${paymentProviderMerge.problems.join("; ")}`
+    )
+  }
+  if (paymentProviderMerge.added) {
+    await updateRegionsWorkflow(container).run({
+      input: {
+        selector: { id: regionId },
+        update: {
+          payment_providers: paymentProviderMerge.providerIds,
+        },
+      },
+    })
+  }
+  regionWithPaymentProviders = await loadRegionWithPaymentProviders()
+  const paymentProviderProblems = paymentProviderAssociationProblems(
+    regionWithPaymentProviders?.payment_providers,
+    paymentProviderId,
+    paymentProviderMerge.providerIds
+  )
+  if (paymentProviderProblems.length) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      `Local bootstrap could not verify the United States region payment provider association: ${paymentProviderProblems.join("; ")}`
     )
   }
 
@@ -752,6 +806,7 @@ async function runBootstrap({ container }: { container: MedusaContainer }) {
   return {
     store_id: requiredId(store ?? undefined, "local store"),
     region_id: regionId,
+    payment_provider_id: paymentProviderId,
     sales_channel_id: salesChannelId,
     stock_location_id: locationId,
     publishable_key_file: publishableKeyPath,

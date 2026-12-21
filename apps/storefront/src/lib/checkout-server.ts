@@ -2,10 +2,10 @@ import "server-only"
 import { CartError } from "./cart.ts"
 import { createCheckoutApi } from "./checkout-api.ts"
 import { CheckoutError } from "./checkout.ts"
-import { createCheckoutService } from "./checkout-service.ts"
+import { createCheckoutService, createOrderConfirmationService } from "./checkout-service.ts"
 import { CatalogError } from "./store-api.ts"
 import { getStore, readStoreEnvironment } from "./store.ts"
-import { getCartCookie, runtimeBaseUrl } from "./cart-server.ts"
+import { getCartCookie, getOrderCookie, runtimeBaseUrl } from "./cart-server.ts"
 
 export async function getCheckoutService() {
   const cookie = await getCartCookie()
@@ -13,6 +13,20 @@ export async function getCheckoutService() {
     const { region } = await getStore()
     return createCheckoutService({ api: createCheckoutApi(readStoreEnvironment()), region, cookie })
   } catch (error) {
+    if (error instanceof CatalogError) throw new CheckoutError(error.kind === "backend" ? "backend" : "configuration")
+    if (error instanceof CartError) {
+      throw new CheckoutError(error.kind === "origin" ? "origin" : error.kind === "backend" ? "backend" : "configuration")
+    }
+    throw error
+  }
+}
+
+export async function getOrderConfirmationService() {
+  try {
+    const cookie = await getOrderCookie()
+    return createOrderConfirmationService({ api: createCheckoutApi(readStoreEnvironment()), cookie })
+  } catch (error) {
+    if (error instanceof CheckoutError) throw error
     if (error instanceof CatalogError) throw new CheckoutError(error.kind === "backend" ? "backend" : "configuration")
     if (error instanceof CartError) {
       throw new CheckoutError(error.kind === "origin" ? "origin" : error.kind === "backend" ? "backend" : "configuration")

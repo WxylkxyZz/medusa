@@ -27,7 +27,7 @@ for (const file of ["components/product-image.tsx", "components/variant-picker.t
   "components/cart-feedback.tsx", "components/cart-contents.tsx", "components/cart-mutation.tsx", "components/checkout-form.tsx", "app/cart/page.tsx", routeFile, notFoundFile, globalNotFoundFile,
   "app/store/page.tsx",
   "app/shipping/page.tsx", "app/returns/page.tsx", "app/store/layout.tsx", "components/policy-notice.tsx", "app/page.tsx",
-  "app/cart/loading.tsx", "app/checkout/loading.tsx", "app/checkout/page.tsx", "lib/checkout-server.ts"]) {
+  "app/cart/loading.tsx", "app/checkout/loading.tsx", "app/checkout/page.tsx", "app/checkout/confirmation/page.tsx", "lib/checkout-server.ts"]) {
   sources.set(file, await read(file))
 }
 const compiled = new Map([...sources].map(([file, source]) => [file, ts.transpileModule(source, {
@@ -103,6 +103,8 @@ function load(file) {
       "./checkout-no-active-cart-view": themeRoot + "checkout-no-active-cart-view.tsx",
       "./checkout-empty-cart-view": themeRoot + "checkout-empty-cart-view.tsx",
       "./checkout-view": themeRoot + "checkout-view.tsx",
+      "./order-confirmation-view": themeRoot + "order-confirmation-view.tsx",
+      "./order-confirmation-unavailable-view": themeRoot + "order-confirmation-unavailable-view.tsx",
       "./policy-shell": themeRoot + "policy-shell.tsx",
       "./shipping-view": themeRoot + "shipping-view.tsx",
       "./returns-view": themeRoot + "returns-view.tsx",
@@ -143,6 +145,8 @@ test("default entry resolves the real static theme shell and catalog", () => {
   assert.equal(theme.CatalogView, load(themeRoot + "catalog-view.tsx").default)
   assert.equal(theme.ShippingView, load(themeRoot + "shipping-view.tsx").default)
   assert.equal(theme.ReturnsView, load(themeRoot + "returns-view.tsx").default)
+  assert.equal(theme.OrderConfirmationView, load(themeRoot + "order-confirmation-view.tsx").default)
+  assert.equal(theme.OrderConfirmationUnavailableView, load(themeRoot + "order-confirmation-unavailable-view.tsx").default)
   assert.equal(policyCompatibility.NotPublished, load(themeRoot + "policy-shell.tsx").NotPublished)
   assert.equal(policyCompatibility.PolicyShell, load(themeRoot + "policy-shell.tsx").PolicyShell)
   assert.deepEqual(Object.keys(policyCompatibility).sort(), ["NotPublished", "PolicyShell"])
@@ -172,7 +176,7 @@ test("homepage renders exact standalone content, links, classes and accessible h
   assert.equal(html, '<main class="page-shell"><section class="hero" aria-labelledby="page-title">'
     + '<p class="eyebrow">Medusa storefront</p><h1 id="page-title">Product browsing</h1>'
     + '<p class="lede">Browse products, compare available options, and view regional prices. '
-    + 'Save available options in your guest cart. Checkout and payment are not available yet.</p>'
+    + 'Save available options in your guest cart and continue to checkout when you are ready.</p>'
     + '<div class="hero-actions"><a class="button" href="/store">Browse products</a>'
     + '<a class="secondary-link" href="/cart">View cart</a></div></section></main>')
   assert.equal((html.match(/<main\b/g) || []).length, 1)
@@ -217,7 +221,7 @@ test("homepage, product not-found and loading boundaries stay synchronous prop-f
 
 for (const [routeName, viewName, heading, message] of [
   ["cart", "CartLoadingView", "Your cart", "Loading your saved cart…"],
-  ["checkout", "CheckoutLoadingView", "Checkout foundation", "Loading your current cart and shipping setup…"],
+  ["checkout", "CheckoutLoadingView", "Checkout", "Loading your current cart and checkout setup…"],
 ]) {
   test(`${routeName} loading boundary synchronously delegates only to its real prop-free theme export`, () => {
     const route = load(`app/${routeName}/loading.tsx`)
@@ -551,9 +555,9 @@ test("theme source imports allow pure formatting and projected types, not runtim
   // Only the preexisting image/picker client islands cross into components.
   // Their platform dependencies are NOT added to the theme import allowlist.
   const allowedRuntime = new Set(["react", "next/link", "@/lib/catalog", "@/components/product-image",
-    "@/components/variant-picker", "./variant-picker-view", "./cart-feedback-view", "./reset-cart-view", "./layout", "./home-view", "./catalog-view", "./product-detail-view", "./product-not-found-view", "./global-not-found-view", "./catalog-notice-view", "./cart-loading-view", "./cart-page-header-view", "./checkout-loading-view", "./checkout-page-header-view", "./checkout-no-active-cart-view", "./checkout-empty-cart-view", "./checkout-view", "./cart-unavailable-view", "./cart-issue-view", "./checkout-unavailable-view", "./checkout-issue-view", "./policy-shell", "./shipping-view", "./returns-view", "./product-image-view"])
+    "@/components/variant-picker", "./variant-picker-view", "./cart-feedback-view", "./reset-cart-view", "./layout", "./home-view", "./catalog-view", "./product-detail-view", "./product-not-found-view", "./global-not-found-view", "./catalog-notice-view", "./cart-loading-view", "./cart-page-header-view", "./checkout-loading-view", "./checkout-page-header-view", "./checkout-no-active-cart-view", "./checkout-empty-cart-view", "./checkout-view", "./order-confirmation-view", "./order-confirmation-unavailable-view", "./cart-unavailable-view", "./cart-issue-view", "./checkout-unavailable-view", "./checkout-issue-view", "./policy-shell", "./shipping-view", "./returns-view", "./product-image-view"])
   const allowedTypes = new Set(["react", "@/lib/catalog", "./catalog-view", "./product-detail-view", "./variant-picker-view", "./public-model-contract", "./cart-feedback-view", "./reset-cart-view",
-    "./shipping-view", "./returns-view", "./catalog-notice-view", "./cart-unavailable-view", "./cart-issue-view", "./checkout-unavailable-view", "./checkout-issue-view", "./product-image-view", "@/lib/store-api", "@/lib/cart", "@/lib/checkout", "@/lib/policies"])
+    "./shipping-view", "./returns-view", "./catalog-notice-view", "./cart-unavailable-view", "./cart-issue-view", "./checkout-unavailable-view", "./checkout-issue-view", "./order-confirmation-view", "./order-confirmation-unavailable-view", "./product-image-view", "@/lib/store-api", "@/lib/cart", "@/lib/checkout", "@/lib/policies"])
   for (const file of themeFiles) {
     const source = sources.get(themeRoot + file)
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
@@ -589,12 +593,13 @@ test("public model contract is strictly type-only and emitted theme runtime has 
     assert.ok(ts.isExportDeclaration(statement) && statement.isTypeOnly, "contract may only re-export types")
   }
   const requiredTypes = ["Product", "ProductOption", "Price", "Variant", "Region", "Cart", "CartLine", "MutationResult",
-    "AddressInput", "CheckoutAddress", "CheckoutCart", "CheckoutState", "ShippingOption", "PolicyMetadata", "ShippingState", "ReturnsState"]
+    "AddressInput", "CheckoutAddress", "CheckoutCart", "CheckoutOrder", "CheckoutState", "OrderLine", "OrderShippingMethod",
+    "PaymentProvider", "PaymentState", "ShippingOption", "PolicyMetadata", "ShippingState", "ReturnsState"]
   assert.deepEqual(tree.statements.flatMap((statement) => statement.exportClause.elements.map((entry) => entry.name.text)), requiredTypes)
   assert.doesNotMatch(compiled.get(file), /require\(|PUBLIC_MODEL_CONTRACT/)
   assert.deepEqual(Object.keys(load(file)), [])
   const runtimeModules = new Set(["react/jsx-runtime", "next/link", "@/lib/catalog", "@/components/product-image",
-    "@/components/variant-picker", "./variant-picker-view", "./cart-feedback-view", "./reset-cart-view", "./layout", "./home-view", "./catalog-view", "./product-detail-view", "./product-not-found-view", "./global-not-found-view", "./catalog-notice-view", "./cart-loading-view", "./cart-page-header-view", "./checkout-loading-view", "./checkout-page-header-view", "./checkout-no-active-cart-view", "./checkout-empty-cart-view", "./checkout-view", "./cart-unavailable-view", "./cart-issue-view", "./checkout-unavailable-view", "./checkout-issue-view", "./policy-shell", "./shipping-view", "./returns-view", "./product-image-view"])
+    "@/components/variant-picker", "./variant-picker-view", "./cart-feedback-view", "./reset-cart-view", "./layout", "./home-view", "./catalog-view", "./product-detail-view", "./product-not-found-view", "./global-not-found-view", "./catalog-notice-view", "./cart-loading-view", "./cart-page-header-view", "./checkout-loading-view", "./checkout-page-header-view", "./checkout-no-active-cart-view", "./checkout-empty-cart-view", "./checkout-view", "./order-confirmation-view", "./order-confirmation-unavailable-view", "./cart-unavailable-view", "./cart-issue-view", "./checkout-unavailable-view", "./checkout-issue-view", "./policy-shell", "./shipping-view", "./returns-view", "./product-image-view"])
   for (const file of themeFiles) {
     const output = compiled.get(themeRoot + file)
     for (const match of output.matchAll(/require\(["']([^"']+)["']\)/g)) {
@@ -697,7 +702,7 @@ test("shell renders skip link, named navigation, main, header and footer exactly
   }
   assert.ok(html.indexOf("<main") < html.indexOf("<h1>All products"))
   assert.ok(html.indexOf("</main>") > html.indexOf("product-grid"))
-  assert.match(html, /<footer class="site-footer">.*class="site-footer-notice">Payment not configured<\/p><\/div><\/div><\/footer>/)
+  assert.match(html, /<footer class="site-footer">.*class="site-footer-notice">Guest checkout available<\/p><\/div><\/div><\/footer>/)
   const nav = html.match(/<nav aria-label="Main navigation">(.*?)<\/nav>/)?.[1]
   assert.ok(nav)
   assert.equal((nav.match(/<a\b/g) || []).length, 4)
@@ -1347,7 +1352,9 @@ function loadCartController(state = {}) {
 }
 
 test("checkout controller passes only public checkout state and client callbacks to the real theme", async () => {
-  const calls = []
+  const mutationCalls = []
+  const orderCalls = []
+  const routerCalls = []
   const slots = []
   const react = {
     useState(initial) {
@@ -1361,31 +1368,68 @@ test("checkout controller passes only public checkout state and client callbacks
   const CheckoutForm = evaluate("components/checkout-form.tsx", (name) => {
     if (name === "react/jsx-runtime") return jsxRuntime
     if (name === "react") return react
-    if (name === "next/navigation") return { useRouter: () => ({ refresh() {} }) }
-    if (name === "@/lib/checkout-client") return { sendCheckoutMutation: async (input) => { calls.push(serialized(input)); return { ok: false, message: "Rejected" } } }
+    if (name === "next/navigation") return { useRouter: () => ({ refresh() { routerCalls.push("refresh") }, replace(path) { routerCalls.push(["replace", path]) } }) }
+    if (name === "@/lib/checkout-client") return {
+      sendCheckoutMutation: async (input) => {
+        mutationCalls.push(serialized(input))
+        return { ok: false, message: "Rejected" }
+      },
+      sendCheckoutOrder: async (providerId) => {
+        orderCalls.push(providerId)
+        return { ok: false, message: "Order rejected", uncertain: false }
+      },
+    }
     if (name === "@/lib/checkout") return checkoutModel
     if (name === "@/lib/cart") return cartModel
     if (name === "@/themes/default/checkout-view") return { default: CheckoutView }
     throw new Error(`Unexpected checkout controller dependency ${name}`)
   }).default
   const checkoutCart = checkoutModel.checkoutCartProjection(checkoutApi.toSavedCheckoutCart({
-    id: "cart_private", region_id: "reg_private", sales_channel_id: "sc_private", currency_code: "usd", completed_at: null, billing_address: null, items: [{ id: "line_one", variant_id: "variant_one", product_title: "Item", quantity: 1, unit_price: 10, subtotal: 10, total: 10, is_tax_inclusive: false }], item_subtotal: 10, subtotal: 15, total: 15, tax_total: 0, discount_total: 0,
+    id: "cart_private", region_id: "reg_private", sales_channel_id: "sc_private", currency_code: "usd", completed_at: null, billing_address: null, email: "ada@example.com",
+    items: [{ id: "line_one", variant_id: "variant_one", product_title: "Item", quantity: 1, unit_price: 10, subtotal: 10, total: 10, is_tax_inclusive: false }], item_subtotal: 10, subtotal: 15, total: 15, tax_total: 0, discount_total: 0,
     shipping_methods: [{ shipping_option_id: "so_old", amount: 5, is_tax_inclusive: false }], shipping_address: null,
+    payment_collection: {
+      id: "paycol_private", amount: 15, currency_code: "usd", status: "authorized",
+      payment_sessions: [{ provider_id: "pp_system_default", status: "authorized" }],
+    },
   }))
-  const state = { cart: checkoutCart, shippingOptions: [
-    { id: "so_new", name: "Express", amount: 5, isTaxInclusive: false, insufficientInventory: false },
-  ], shippingState: "available" }
+  const state = {
+    cart: checkoutCart,
+    shippingOptions: [{ id: "so_new", name: "Express", amount: 5, isTaxInclusive: false, insufficientInventory: false }],
+    shippingState: "available",
+    paymentProviders: [checkoutProvider],
+    paymentState: "available",
+  }
   const tree = CheckoutForm({ state })
   assert.equal(tree.type, CheckoutView)
-  assert.deepEqual(Object.keys(tree.props).sort(), ["address", "disabled", "onAddressChange", "onSameBillingChange", "onSaveAddress", "onSelectShipping", "pending", "result", "sameBilling", "selectedOptionId", "state"])
+  assert.deepEqual(Object.keys(tree.props).sort(), [
+    "address", "disabled", "email", "onAddressChange", "onEmailChange", "onPlaceOrder", "onSameBillingChange",
+    "onSaveAddress", "onSelectPayment", "onSelectShipping", "orderResult", "pending", "placing", "result",
+    "sameBilling", "selectedOptionId", "selectedProviderId", "state",
+  ])
   assert.equal(tree.props.state, state)
   assert.equal(tree.props.selectedOptionId, "so_old")
+  assert.equal(tree.props.selectedProviderId, "pp_system_default")
+  assert.equal(tree.props.email, "ada@example.com")
   tree.props.onSelectShipping("so_new")
-  assert.equal(slots[2], "so_new", "radio selection updates immediately before the mutation resolves")
+  assert.equal(slots[3], "so_new", "radio selection updates immediately before the mutation resolves")
   await new Promise((resolve) => setImmediate(resolve))
-  assert.equal(slots[2], "so_old", "rejected selection rolls back to the current cart method")
-  assert.deepEqual(calls, [{ action: "select-shipping", optionId: "so_new" }])
-  assert.equal(calls.some((call) => call.action.includes("payment") || call.action.includes("order")), false)
+  assert.equal(slots[3], "so_old", "rejected selection rolls back to the current cart method")
+  tree.props.onEmailChange("new@example.com")
+  assert.equal(slots[1], "new@example.com")
+  await tree.props.onSaveAddress({ preventDefault() {} })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(mutationCalls.at(-1).email, "ada@example.com")
+  assert.equal(mutationCalls.at(-1).action, "update-address")
+  tree.props.onSelectPayment("pp_system_default")
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(mutationCalls.at(-1), { action: "select-payment", providerId: "pp_system_default" })
+  const beforeOrderRefresh = routerCalls.filter((entry) => entry === "refresh").length
+  tree.props.onPlaceOrder({ preventDefault() {} })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(orderCalls, ["pp_system_default"])
+  assert.equal(routerCalls.filter((entry) => entry === "refresh").length, beforeOrderRefresh, "order failures must not refresh away the form")
+  assert.equal(slots[8].uncertain, false)
 })
 // Direct CheckoutView coverage uses real React static rendering, projections and
 // ProductImage. For handler inspection, expand only the view's pure address and
@@ -1393,6 +1437,7 @@ test("checkout controller passes only public checkout state and client callbacks
 // These checks are not browser, DOM interaction, hydration or network tests.
 const checkoutRaw = {
   ...rawCart,
+  email: "ada@example.com",
   items: [{ id: "cali_checkout", variant_id: "variant_private", product_title: "Checkout shirt",
     variant_title: "Small", quantity: 1, unit_price: 10, subtotal: 10, total: 10,
     thumbnail: "https://images.example.test/checkout.jpg", is_tax_inclusive: false }],
@@ -1406,7 +1451,15 @@ const checkoutRaw = {
     metadata: { token: "billing_metadata_private" } },
   shipping_methods: [{ name: "Standard shipping", shipping_option_id: "so_standard", amount: 5,
     is_tax_inclusive: false, provider_id: "method_provider_private", data: { token: "method_data_private" } }],
-  provider_id: "cart_provider_private", payment_collection: { id: "paycol_private" },
+  provider_id: "cart_provider_private",
+  payment_collection: {
+    id: "paycol_private", amount: 15, currency_code: "usd", status: "authorized",
+    payment_sessions: [{
+      id: "payses_private", provider_id: "pp_system_default", status: "authorized",
+      data: { client_secret: "client_secret_private" }, metadata: { private: "payment_session_private" },
+    }],
+    metadata: { private: "payment_collection_private" },
+  },
 }
 const projectCheckout = (raw = checkoutRaw) => checkoutModel.checkoutCartProjection(checkoutApi.toSavedCheckoutCart(raw))
 const checkoutCart = projectCheckout()
@@ -1419,14 +1472,59 @@ const checkoutOptionsRaw = [
   is_calculated_price_tax_inclusive: option.is_tax_inclusive }, provider_id: "option_provider_private",
   data: { token: "option_data_private" } }))
 const checkoutOptions = checkoutModel.projectShippingOptions(checkoutOptionsRaw, "usd")
-const checkoutState = { cart: checkoutCart, shippingOptions: checkoutOptions, shippingState: "available" }
-const checkoutProps = { state: checkoutState, address: checkoutAddress, sameBilling: true,
-  selectedOptionId: "so_standard", pending: false, result: null, disabled: false,
+const checkoutProvider = {
+  id: "pp_system_default",
+  label: "Pay later / Bank transfer",
+  description: "We'll email you payment instructions after you place your order.",
+  supported: true,
+}
+const checkoutState = {
+  cart: checkoutCart, shippingOptions: checkoutOptions, shippingState: "available",
+  paymentProviders: [checkoutProvider], paymentState: "available",
+}
+const checkoutProps = { state: checkoutState, address: checkoutAddress, email: checkoutCart.email ?? "", sameBilling: true,
+  selectedOptionId: "so_standard", selectedProviderId: "pp_system_default", pending: false, placing: false,
+  result: null, orderResult: null, disabled: false,
   onAddressChange() { throw new Error("Static rendering must not edit an address") },
+  onEmailChange() { throw new Error("Static rendering must not edit an email") },
   onSameBillingChange() { throw new Error("Static rendering must not edit billing") },
   onSaveAddress() { throw new Error("Static rendering must not save an address") },
-  onSelectShipping() { throw new Error("Static rendering must not select shipping") } }
+  onSelectShipping() { throw new Error("Static rendering must not select shipping") },
+  onSelectPayment() { throw new Error("Static rendering must not select payment") },
+  onPlaceOrder() { throw new Error("Static rendering must not place an order") } }
 const renderCheckout = (overrides = {}) => render(CheckoutView, { ...checkoutProps, ...overrides })
+function loadCheckoutFormHarness({ state = checkoutState, mutate = async () => ({ ok: false, message: "Rejected" }), place } = {}) {
+  const slots = []
+  const routerCalls = []
+  const react = {
+    useState(initial) {
+      const index = slots.length
+      slots.push(typeof initial === "function" ? initial() : initial)
+      return [slots[index], (update) => { slots[index] = typeof update === "function" ? update(slots[index]) : update }]
+    },
+    useRef: (value) => ({ current: value }),
+    useTransition: () => [false, (fn) => fn()],
+  }
+  const CheckoutForm = evaluate("components/checkout-form.tsx", (name) => {
+    if (name === "react/jsx-runtime") return jsxRuntime
+    if (name === "react") return react
+    if (name === "next/navigation") return {
+      useRouter: () => ({
+        refresh() { routerCalls.push("refresh") },
+        replace(path) { routerCalls.push(["replace", path]) },
+      }),
+    }
+    if (name === "@/lib/checkout-client") return {
+      sendCheckoutMutation: mutate,
+      sendCheckoutOrder: place ?? (async () => ({ ok: false, message: "Not used", uncertain: false })),
+    }
+    if (name === "@/lib/checkout") return checkoutModel
+    if (name === "@/lib/cart") return cartModel
+    if (name === "@/themes/default/checkout-view") return { default: CheckoutView }
+    throw new Error(`Unexpected checkout form dependency ${name}`)
+  }).default
+  return { tree: CheckoutForm({ state }), slots, routerCalls }
+}
 const checkoutEmptyCases = [
   ["CheckoutNoActiveCartView", "checkout-no-active-cart-view.tsx", null,
     '<section class="notice"><h1>No active cart</h1><p>Start with an available product before opening checkout.</p>'
@@ -1439,7 +1537,7 @@ const checkoutEmptyCases = [
 test("page header views are exact synchronous zero-parameter static exports with no platform dependencies", () => {
   for (const [name, file, expected] of [
     ["CartPageHeaderView", "cart-page-header-view.tsx", '<header class="catalog-heading"><h1>Your cart</h1><p>Review items and estimated prices. This is not an order.</p></header>'],
-    ["CheckoutPageHeaderView", "checkout-page-header-view.tsx", '<header class="catalog-heading"><h1>Checkout foundation</h1><p>Save a shipping address and review real shipping options. Payment and order placement are not available.</p></header>'],
+    ["CheckoutPageHeaderView", "checkout-page-header-view.tsx", '<header class="catalog-heading"><h1>Checkout</h1><p>Enter your email and shipping address, choose shipping and payment, then place your order.</p></header>'],
   ]) {
     const source = sources.get(themeRoot + file)
     const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
@@ -1482,7 +1580,10 @@ for (const [name, file, currentCart, expectedHtml] of checkoutEmptyCases) {
   })
 
   test(`checkout route selects only real prop-free ${name} within one actual StoreLayout`, async () => {
-    const state = { cart: currentCart, shippingOptions: [], shippingState: "no-cart" }
+    const state = {
+      cart: currentCart, shippingOptions: [], shippingState: "no-cart",
+      paymentProviders: [], paymentState: "not-ready",
+    }
     const route = loadCheckoutRoute({ state })
     const tree = await route.default()
     assertCheckoutRouteShell(tree, route)
@@ -1548,7 +1649,7 @@ function loadCheckoutRoute({ state = checkoutState, acquisitionError, readError 
 function assertCheckoutRouteShell(tree, route, acquisitionFailed = false) {
   assert.deepEqual(Object.keys(route).filter((key) => ["default", "dynamic", "metadata"].includes(key)).sort(), ["default", "dynamic", "metadata"])
   assert.equal(route.dynamic, "force-dynamic")
-  assert.deepEqual(serialized(route.metadata), { title: "Checkout foundation | B2C Store", robots: { index: false, follow: false } })
+  assert.deepEqual(serialized(route.metadata), { title: "Checkout | B2C Store", robots: { index: false, follow: false } })
   assert.deepEqual(route.calls, acquisitionFailed ? ["getCheckoutService"] : ["getCheckoutService", "read"])
   assert.equal(tree.type, PolicyStoreLayout)
   assert.deepEqual(Object.keys(tree.props), ["children"])
@@ -1591,7 +1692,7 @@ test("checkout saved-cart issues precede null, empty and populated carts and pre
 
 test("checkout acquisition and read failures retain safe alerts, retry and real reset before all state branches", async () => {
   const errors = [new Error("private-checkout-token backend.internal <script>"),
-    ...["configuration", "backend", "origin", "uncertain", "input", "missing", "completed", "mismatch", "address", "option", "shipping_rejected"].map((kind) => new checkoutModel.CheckoutError(kind)),
+    ...["configuration", "backend", "origin", "uncertain", "input", "missing", "completed", "mismatch", "address", "option", "shipping_rejected", "payment_required", "payment_rejected", "stock"].map((kind) => new checkoutModel.CheckoutError(kind)),
     ...["configuration", "backend", "region"].map((kind) => new CatalogError(kind)),
     ...["origin", "configuration", "backend"].map((kind) => new cartModel.CartError(kind))]
   for (const stage of ["acquisitionError", "readError"]) {
@@ -1627,7 +1728,7 @@ test("ready checkout retains the exact header and real CheckoutForm state within
   assert.deepEqual(route.safeErrors, [])
   const children = React.Children.toArray(tree.props.children)
   assert.equal(children.length, 2)
-  assert.equal(renderNode(children[0]), '<header class="catalog-heading"><h1>Checkout foundation</h1><p>Save a shipping address and review real shipping options. Payment and order placement are not available.</p></header>')
+  assert.equal(renderNode(children[0]), '<header class="catalog-heading"><h1>Checkout</h1><p>Enter your email and shipping address, choose shipping and payment, then place your order.</p></header>')
   assert.equal(children[0].type, theme.CheckoutPageHeaderView)
   assert.deepEqual(Object.keys(children[0].props), [])
   assert.equal(children[1].type, route.CheckoutForm)
@@ -1637,14 +1738,16 @@ test("ready checkout retains the exact header and real CheckoutForm state within
   assert.equal(children[1].props.state.cart, checkoutState.cart)
   assert.equal(children[1].props.state.shippingOptions, checkoutState.shippingOptions)
   assert.equal(elements(tree, (node) => node.type === route.ResetCart || checkoutEmptyCases.some(([name]) => node.type === theme[name])).length, 0)
-  assert.equal((html.match(/<form\b/g) || []).length, 1)
+  assert.equal((html.match(/<form\b/g) || []).length, 2)
   assert.match(html, /Save address and load shipping/)
-  assert.match(html, /Payment unavailable/)
+  assert.match(html, /Pay later \/ Bank transfer/)
+  assert.match(html, /We&#x27;ll email you payment instructions after you place your order\./)
+  assert.match(html, /Place order/)
   assert.doesNotMatch(html, /No active cart|Your cart is empty|Saved cart needs attention|Checkout unavailable|Reset saved cart|Try loading checkout again/)
 })
 
 function checkoutEventTree(overrides = {}) {
-  const pureSections = new Set(["AddressSection", "AddressField", "ShippingSection"])
+  const pureSections = new Set(["AddressSection", "CheckoutField", "ShippingSection", "PaymentSection"])
   function expand(node) {
     if (Array.isArray(node)) return node.map(expand)
     if (!React.isValidElement(node)) return node
@@ -1675,22 +1778,24 @@ const addressFields = [
 test("checkout view renders all controlled shipping address labels, requirements, bounds and autocomplete", () => {
   const tree = checkoutEventTree()
   const fields = elements(tree, (node) => node.type === "label" && node.props.className === "checkout-field")
-  assert.equal(fields.length, addressFields.length)
+  assert.equal(fields.length, addressFields.length + 1)
   const html = renderCheckout()
-  addressFields.forEach(([name, label, required, maxLength, autoComplete], index) => {
+  const fieldSpecs = [["email", "Email", true, 254, "email", true], ...addressFields.map((spec) => [...spec, false])]
+  fieldSpecs.forEach(([name, label, required, maxLength, autoComplete, isEmail], index) => {
     const input = elements(fields[index], (node) => node.type === "input")[0]
     assert.ok(input, `label must contain its actual input: ${name}`)
     assert.equal(renderNode(fields[index].props.children[0]), `<span>${label}${required ? " *" : ""}</span>`)
     assert.equal(input.props.name, name)
-    assert.equal(input.props.value, checkoutAddress[name])
+    assert.equal(input.props.type, isEmail ? "email" : "text")
+    assert.equal(input.props.value, isEmail ? checkoutProps.email : checkoutAddress[name])
     assert.equal(input.props.defaultValue, undefined, "input must remain controlled")
     assert.equal(input.props.required, required)
     assert.equal(input.props.maxLength, maxLength)
-    assert.equal(maxLength, checkoutModel.ADDRESS_LIMITS[name])
+    assert.equal(maxLength, isEmail ? checkoutModel.EMAIL_MAX_LENGTH : checkoutModel.ADDRESS_LIMITS[name])
     assert.equal(input.props.autoComplete, autoComplete)
     const tag = html.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0]
     assert.ok(tag, `static input must render: ${name}`)
-    assert.ok(tag.includes(`value="${checkoutAddress[name]}"`))
+    assert.ok(tag.includes(`value="${isEmail ? checkoutProps.email : checkoutAddress[name]}"`))
     assert.ok(tag.includes(`maxLength="${maxLength}"`))
     assert.ok(tag.includes(`autoComplete="${autoComplete}"`))
     assert.equal(/required=""/.test(tag), required)
@@ -1722,12 +1827,16 @@ test("checkout optional missing address fields stay controlled and same-billing 
 test("checkout actual element handlers forward every address field, billing toggle, submit event and shipping choice", () => {
   const calls = []
   const tree = checkoutEventTree({
+    onEmailChange: (value) => calls.push(["email", value]),
     onAddressChange: (name, value) => calls.push(["address", name, value]),
     onSameBillingChange: (checked) => calls.push(["billing", checked]),
     onSaveAddress: (event) => calls.push(["save", event]),
     onSelectShipping: (id) => calls.push(["shipping", id]),
+    onSelectPayment: (id) => calls.push(["payment", id]),
+    onPlaceOrder: (event) => calls.push(["place", event]),
   })
   const inputs = elements(tree, (node) => node.type === "input")
+  inputs.find((node) => node.props.name === "email").props.onChange({ currentTarget: { value: " edited email " } })
   for (const [name] of addressFields) {
     const value = ` edited ${name} `
     inputs.find((node) => node.props.name === name).props.onChange({ currentTarget: { value } })
@@ -1736,21 +1845,31 @@ test("checkout actual element handlers forward every address field, billing togg
   checkbox.props.onChange({ currentTarget: { checked: false } })
   checkbox.props.onChange({ currentTarget: { checked: true } })
   const event = { preventDefault() { throw new Error("The view must delegate submission to its controller") } }
+  const orderEvent = { preventDefault() { throw new Error("The view must delegate submission to its controller") } }
   const forms = elements(tree, (node) => node.type === "form")
-  assert.equal(forms.length, 1)
+  assert.equal(forms.length, 2)
   forms[0].props.onSubmit(event)
+  forms[1].props.onSubmit(orderEvent)
   for (const id of ["so_standard", "so_express"]) {
-    inputs.find((node) => node.props.type === "radio" && node.props.value === id).props.onChange()
+    inputs.find((node) => node.props.name === "shipping-option" && node.props.value === id).props.onChange()
   }
-  assert.deepEqual(calls, [...addressFields.map(([name]) => ["address", name, ` edited ${name} `]),
-    ["billing", false], ["billing", true], ["save", event], ["shipping", "so_standard"], ["shipping", "so_express"]])
-  assert.equal(calls[addressFields.length + 2][1], event, "the original submit event reaches the controller")
+  inputs.find((node) => node.props.name === "payment-provider").props.onChange()
+  assert.deepEqual(calls, [
+    ["email", " edited email "],
+    ...addressFields.map(([name]) => ["address", name, ` edited ${name} `]),
+    ["billing", false], ["billing", true],
+    ["save", event], ["place", orderEvent],
+    ["shipping", "so_standard"], ["shipping", "so_express"],
+    ["payment", "pp_system_default"],
+  ])
+  assert.equal(calls[addressFields.length + 3][1], event, "the original address submit event reaches the controller")
+  assert.equal(calls[addressFields.length + 4][1], orderEvent, "the original order submit event reaches the controller")
 })
 
 test("checkout option radios reflect controlled selection, tax semantics and insufficient inventory", () => {
   for (const selectedOptionId of ["so_standard", "so_express", ""]) {
     const tree = checkoutEventTree({ selectedOptionId })
-    const radios = elements(tree, (node) => node.type === "input" && node.props.type === "radio")
+    const radios = elements(tree, (node) => node.type === "input" && node.props.type === "radio" && node.props.name === "shipping-option")
     assert.equal(radios.length, checkoutOptions.length)
     radios.forEach((radio, index) => {
       const option = checkoutOptions[index]
@@ -1763,11 +1882,12 @@ test("checkout option radios reflect controlled selection, tax semantics and ins
     assert.match(html, /<strong>Standard shipping<\/strong><br\/><span>\$5\.00 \(before tax\)<\/span>/)
     assert.match(html, /<strong>Express shipping<\/strong><br\/><span>\$8\.00 \(tax inclusive\)<\/span>/)
     assert.match(html, /class="shipping-option unavailable"/ )
-    const unavailableRadio = (html.match(/<input type="radio"[^>]*>/g) || []).find((tag) => tag.includes('value="so_inventory"'))
+    const shippingRadios = (html.match(/<input type="radio"[^>]*>/g) || []).filter((tag) => tag.includes('name="shipping-option"'))
+    const unavailableRadio = shippingRadios.find((tag) => tag.includes('value="so_inventory"'))
     assert.ok(unavailableRadio, "inventory-limited radio must render")
     assert.match(unavailableRadio, /disabled=""/)
     assert.match(html, /not available for current inventory/)
-    const checked = (html.match(/<input type="radio"[^>]*>/g) || []).filter((tag) => /checked=""/.test(tag))
+    const checked = shippingRadios.filter((tag) => /checked=""/.test(tag))
     assert.equal(checked.length, selectedOptionId ? 1 : 0)
     if (selectedOptionId) assert.ok(checked[0].includes(`value="${selectedOptionId}"`))
   }
@@ -1783,7 +1903,7 @@ test("checkout nonavailable shipping states display honest recovery messages wit
   for (const [shippingState, message, alert] of cases) {
     for (const shippingOptions of [[], checkoutOptions]) {
       const current = projectCheckout({ ...checkoutRaw, shipping_methods: [], shipping_total: 0, subtotal: 10, total: 10 })
-      const state = { cart: current, shippingState, shippingOptions }
+      const state = { ...checkoutState, cart: current, shippingState, shippingOptions, paymentProviders: [], paymentState: "not-ready" }
       const html = renderCheckout({ state, selectedOptionId: "" })
       assert.ok(html.includes(`<p class="notice compact"${alert ? ' role="alert"' : ""}>${message}</p>`))
       assert.equal(elements(checkoutEventTree({ state }), (node) => node.type === "input" && node.props.type === "radio").length, 0)
@@ -1792,7 +1912,7 @@ test("checkout nonavailable shipping states display honest recovery messages wit
     }
   }
   const emptyAvailable = renderCheckout({ state: { ...checkoutState, shippingOptions: [] } })
-  assert.doesNotMatch(emptyAvailable, /type="radio"/)
+  assert.doesNotMatch(emptyAvailable, /name="shipping-option"/)
 })
 
 test("checkout current method descriptions preserve projected names, prices, tax labels and reconciliation copy", () => {
@@ -1820,9 +1940,9 @@ test("checkout real projected summary renders a ten-dollar item plus five-dollar
   assert.doesNotMatch(totals, /<dt>Subtotal<\/dt>|<dt>Items subtotal[^<]*<\/dt><dd>\$15\.00|\$0\.10|\$0\.05|\$0\.15/)
   assert.match(html, /Current cart and estimated totals \(USD\)/)
   assert.match(html, /<aside class="checkout-section checkout-summary" aria-labelledby="checkout-totals-heading">\s*<p class="eyebrow">Order summary<\/p>/)
-  assert.match(html, /<section class="checkout-section checkout-address" aria-labelledby="shipping-address-heading">/)
-  assert.match(html, /<section class="checkout-section checkout-shipping" aria-labelledby="shipping-method-heading"/)
-  assert.match(html, /<section class="checkout-section checkout-payment" aria-labelledby="payment-heading">/)
+  assert.match(html, /class="checkout-section checkout-address" aria-labelledby="shipping-address-heading"/)
+  assert.match(html, /class="checkout-section checkout-shipping" aria-labelledby="shipping-method-heading"/)
+  assert.match(html, /class="checkout-section checkout-payment" aria-labelledby="payment-heading"/)
   assert.match(html, /aria-label="Current cart lines"/)
   assert.match(html, /<strong>Checkout shirt<\/strong><span class="muted"> · Small<\/span>/)
   assert.match(html, /Quantity: 1<\/span>/)
@@ -1876,24 +1996,28 @@ function checkoutEditableControls(tree, inheritedDisabled = false) {
 
 test("checkout pending and uncertain feedback is accessible and fieldsets effectively disable every editable control", () => {
   const states = [
-    { pending: true, result: { ok: false, message: "Stale checkout rejection", uncertain: true }, disabled: true },
-    { pending: false, result: { ok: false, message: "Refresh to confirm the saved change", uncertain: true }, disabled: true },
+    { pending: true, placing: false, result: { ok: false, message: "Stale checkout rejection", uncertain: true }, disabled: true },
+    { pending: true, placing: true, result: null, disabled: true },
+    { pending: false, placing: false, result: { ok: false, message: "Refresh to confirm the saved change", uncertain: true }, disabled: true },
   ]
   for (const overrides of states) {
     const tree = checkoutEventTree(overrides)
     const fieldsets = elements(tree, (node) => node.type === "fieldset")
-    assert.equal(fieldsets.length, 2)
+    assert.equal(fieldsets.length, 3)
     assert.ok(fieldsets.every((node) => node.props.disabled === true))
     const controls = checkoutEditableControls(tree)
-    assert.equal(controls.length, 15, "ten address fields, billing, save and three shipping choices")
+    assert.equal(controls.length, 18, "email, ten address fields, billing, address save, three shipping, one payment radio and Place order")
     assert.ok(controls.every((control) => control.disabled), "fieldset inheritance validly disables descendant inputs and submit")
     assert.ok(controls.some(({ node }) => node.type === "input" && node.props.name === "firstName" && node.props.disabled === undefined),
       "address inputs rely on actual fieldset disabling, not artificial per-input flags")
     const html = renderCheckout(overrides)
     assert.match(html, /class="cart-feedback" aria-live="polite" aria-atomic="true"/)
     assert.match(html, /aria-labelledby="shipping-method-heading" aria-busy="true"/)
-    assert.equal((html.match(/<fieldset[^>]*disabled=""/g) || []).length, 2)
-    if (overrides.pending) {
+    assert.equal((html.match(/<fieldset[^>]*disabled=""/g) || []).length, 3)
+    if (overrides.placing) {
+      assert.match(html, /role="status">Placing your order…<\/p>/)
+      assert.doesNotMatch(html, /Stale checkout rejection|role="alert"|Refresh checkout before making another change|Updating checkout…/)
+    } else if (overrides.pending) {
       assert.match(html, /role="status">Updating checkout…<\/p>/)
       assert.doesNotMatch(html, /Stale checkout rejection|role="alert"|Refresh checkout before making another change/)
     } else {
@@ -1917,17 +2041,117 @@ test("checkout settled feedback retains status or alert semantics without unnece
   }
 })
 
-test("checkout payment remains a disabled unavailable button without fabricated payment or order controls", () => {
-  const html = renderCheckout()
-  assert.match(html, /aria-labelledby="payment-heading"><h2 id="payment-heading">Payment<\/h2>/)
-  assert.match(html, /Stripe is not connected, so no payment collection, payment session, or order will be created\./)
-  const buttons = html.match(/<button\b[^>]*>.*?<\/button>/g) || []
-  assert.equal(buttons.length, 2, "only address save and unavailable payment may render")
-  assert.match(buttons[0], /type="submit">Save address and load shipping<\/button>/)
-  assert.equal(buttons[1], '<button type="button" disabled="" aria-disabled="true">Payment unavailable</button>')
-  assert.equal((html.match(/<form\b/g) || []).length, 1)
-  assert.doesNotMatch(html, /<iframe|<input[^>]*(?:type="hidden"|name="(?:card|payment|order))|Place order|Pay now|Complete purchase|action="/)
-  assert.match(html, /href="\/cart">Back to cart<\/a>/)
+test("checkout payment states show honest not-ready, configuration, backend and none guidance without fabricated controls", () => {
+  const cases = [
+    ["not-ready", "Save your email and shipping address, then choose a shipping method to load payment options.", false],
+    ["configuration", "Payment is not configured for this store. Please contact the store operator.", true],
+    ["backend", "Payment options could not be loaded from the store. Please refresh checkout and try again.", true],
+    ["none", "No payment methods are currently available for this store.", false],
+  ]
+  for (const [paymentState, message, alert] of cases) {
+    const state = { ...checkoutState, paymentState, paymentProviders: [] }
+    const html = renderCheckout({ state, selectedProviderId: "" })
+    assert.ok(html.includes(`<p class="notice compact"${alert ? ' role="alert"' : ""}>${message}</p>`))
+    assert.doesNotMatch(html, /name="payment-provider"|Place order|Payment unavailable|Stripe|online payment/i)
+  }
+})
+
+test("checkout payment renders Manual honestly and marks unknown enabled providers unsupported", () => {
+  const unknown = {
+    id: "pp_other_provider",
+    label: "Payment method unavailable",
+    description: "This payment provider is enabled for the region but is not supported by this storefront yet.",
+    supported: false,
+  }
+  const state = { ...checkoutState, paymentProviders: [checkoutProvider, unknown] }
+  const tree = checkoutEventTree({ state, selectedProviderId: "pp_system_default" })
+  const radios = elements(tree, (node) => node.type === "input" && node.props.name === "payment-provider")
+  assert.equal(radios.length, 2)
+  assert.equal(radios[0].props.value, "pp_system_default")
+  assert.equal(radios[0].props.checked, true)
+  assert.equal(radios[0].props.disabled, false)
+  assert.equal(radios[1].props.value, "pp_other_provider")
+  assert.equal(radios[1].props.disabled, true)
+  const html = renderCheckout({ state, selectedProviderId: "pp_system_default" })
+  assert.match(html, /aria-labelledby="payment-heading"[^>]*><h2 id="payment-heading">Payment<\/h2>/)
+  assert.match(html, /<strong>Pay later \/ Bank transfer<\/strong>/)
+  assert.match(html, /We(?:&#x27;|')ll email you payment instructions after you place your order\./)
+  assert.match(html, /<strong>Payment method unavailable<\/strong>/)
+  assert.match(html, /not supported by this storefront yet/)
+  assert.match(html, /<button class="button" type="submit">Place order<\/button>/)
+  assert.doesNotMatch(html, /Stripe|paid online|online payment|<iframe|<input[^>]*type="hidden"/i)
+  const unselected = renderCheckout({ state, selectedProviderId: "" })
+  assert.doesNotMatch(unselected, /Place order/)
+  const unavailableSelected = renderCheckout({ state, selectedProviderId: "pp_other_provider" })
+  assert.doesNotMatch(unavailableSelected, /Place order/)
+})
+
+test("checkout order failures stay editable and uncertain outcomes explain same-cart reconciliation without auto-refresh", () => {
+  const html = renderCheckout({
+    orderResult: { ok: false, message: "We could not confirm your order.", uncertain: true },
+    pending: false,
+    disabled: false,
+  })
+  assert.match(html, /role="alert">We could not confirm your order\.<\/p>/)
+  assert.match(html, /Your cart is still saved\. Retrying reuses the same cart and will not create a duplicate order\./)
+  const placeButton = (html.match(/<button\b[^>]*>Place order<\/button>/g) || [])[0]
+  assert.ok(placeButton, "explicit same-cart retry remains available after an uncertain order result")
+  assert.doesNotMatch(placeButton, /disabled=""/)
+  const emailInput = html.match(/<input[^>]*name="email"[^>]*>/)?.[0]
+  assert.ok(emailInput)
+  assert.match(emailInput, /required=""/)
+  assert.match(emailInput, /value="ada@example\.com"/)
+  const firstNameInput = html.match(/<input[^>]*name="firstName"[^>]*>/)?.[0]
+  assert.ok(firstNameInput)
+  assert.match(firstNameInput, /required=""/)
+
+  const placing = renderCheckout({ placing: true, pending: true, disabled: true, result: null, orderResult: null })
+  assert.match(placing, /aria-busy="true"/)
+  assert.match(placing, /<button class="button" type="submit" disabled="">Placing order…<\/button>/)
+  assert.doesNotMatch(placing, />Place order<\/button>/)
+})
+
+test("checkout form ref-gates duplicate Place order clicks so only one request is sent", async () => {
+  let orderRequests = 0
+  let resolveOrder
+  const { tree, slots, routerCalls } = loadCheckoutFormHarness({
+    place: async (providerId) => {
+      orderRequests++
+      assert.equal(providerId, "pp_system_default")
+      return new Promise((resolve) => { resolveOrder = resolve })
+    },
+  })
+  const event = { preventDefault() {} }
+  tree.props.onPlaceOrder(event)
+  tree.props.onPlaceOrder(event)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(orderRequests, 1, "two immediate clicks must share the ref-gated submission")
+  assert.equal(slots[6], true, "placing state disables the payment controls while the request is in flight")
+  resolveOrder({ ok: true, redirectTo: "/checkout/confirmation" })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(routerCalls, [["replace", "/checkout/confirmation"]])
+  assert.equal(orderRequests, 1)
+})
+
+test("checkout controller keeps the form after an uncertain order result and only retries on explicit user action", async () => {
+  let orderRequests = 0
+  const { tree, slots, routerCalls } = loadCheckoutFormHarness({
+    place: async () => {
+      orderRequests++
+      return { ok: false, message: "We could not confirm your order.", uncertain: true }
+    },
+  })
+  const event = { preventDefault() {} }
+  tree.props.onPlaceOrder(event)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(orderRequests, 1)
+  assert.equal(routerCalls.filter((entry) => entry === "refresh").length, 0, "uncertain order failures must not refresh away the form")
+  assert.equal(routerCalls.some((entry) => Array.isArray(entry) && entry[0] === "replace"), false)
+  assert.equal(slots[6], false, "the form is no longer busy after the failure")
+  assert.equal(slots[8].uncertain, true)
+  tree.props.onPlaceOrder(event)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(orderRequests, 2, "only an explicit second click sends another same-cart completion")
 })
 
 test("checkout real public projections and rendered markup omit cart identity, provider and billing metadata", () => {
@@ -1935,7 +2159,7 @@ test("checkout real public projections and rendered markup omit cart identity, p
   assert.equal(saved.billingAddress.firstName, "BillingOnlyPrivate", "fixture really contains private billing content")
   const projected = checkoutModel.checkoutCartProjection(saved)
   assert.deepEqual(Object.keys(projected).sort(), ["currencyCode", "lines", "subtotal", "itemSubtotal", "total",
-    "taxTotal", "discountTotal", "shippingTotal", "shippingAddress", "shippingMethods"].sort())
+    "taxTotal", "discountTotal", "shippingTotal", "email", "selectedPaymentProviderId", "shippingAddress", "shippingMethods"].sort())
   const state = { ...checkoutState, cart: projected }
   const publicProps = { state, address: { ...projected.shippingAddress } }
   const data = JSON.stringify(publicProps)
@@ -1943,15 +2167,78 @@ test("checkout real public projections and rendered markup omit cart identity, p
   const privateValues = ["cart_private", "reg_private", "sc_private", "secret_metadata",
     "addr_shipping_private", "shipping_metadata_private", "addr_billing_private", "BillingOnlyPrivate",
     "billing_metadata_private", "method_provider_private", "method_data_private", "cart_provider_private",
-    "paycol_private", "option_provider_private", "option_data_private"]
+    "paycol_private", "payses_private", "client_secret_private", "payment_session_private",
+    "payment_collection_private", "option_provider_private", "option_data_private"]
   for (const value of privateValues) {
     assert.ok(!data.includes(value), `private value must not reach public props: ${value}`)
     assert.ok(!html.includes(value), `private value must not reach markup: ${value}`)
   }
-  assert.doesNotMatch(data, /billingAddress|billing_address|provider_id|payment_collection|metadata/)
+  assert.doesNotMatch(data, /billingAddress|billing_address|provider_id|payment_collection|payment_sessions|client_secret|metadata/)
   assert.match(html, /value="Ada"/)
   assert.match(html, /Checkout shirt/)
   assert.match(html, /Standard shipping/)
+})
+
+test("order confirmation view displays display id, major-unit totals, shipping and lines without private order data", () => {
+  const OrderConfirmationView = load(themeRoot + "order-confirmation-view.tsx").default
+  const order = {
+    displayId: 42,
+    currencyCode: "usd",
+    itemSubtotal: { amount: 10, currencyCode: "usd" },
+    shippingTotal: { amount: 5, currencyCode: "usd" },
+    taxTotal: { amount: 1, currencyCode: "usd" },
+    discountTotal: { amount: 0, currencyCode: "usd" },
+    total: { amount: 16, currencyCode: "usd" },
+    lines: [{ title: "Checkout shirt", variantTitle: "Small", quantity: 1, total: { amount: 10, currencyCode: "usd" } }],
+    shippingMethods: [{ name: "Standard Shipping", amount: { amount: 5, currencyCode: "usd" }, isTaxInclusive: false }],
+    id: "order_private_123",
+    email: "private@example.com",
+    shipping_address: { first_name: "Private" },
+    payment_collections: [{ id: "paycol_private", payment_sessions: [{ data: { client_secret: "private" } }] }],
+  }
+  const html = render(OrderConfirmationView, { order })
+  assert.match(html, /<h1>Order confirmed<\/h1>/)
+  assert.match(html, /Order number <strong>#42<\/strong>/)
+  assert.match(html, /<dt>Item subtotal<\/dt><dd>\$10\.00<\/dd>/)
+  assert.match(html, /<dt>Shipping<\/dt><dd>\$5\.00<\/dd>/)
+  assert.match(html, /<dt>Tax<\/dt><dd>\$1\.00<\/dd>/)
+  assert.match(html, /<dt>Discount<\/dt><dd>\$0\.00<\/dd>/)
+  assert.match(html, /<dt>Order total<\/dt><dd class="price">\$16\.00<\/dd>/)
+  assert.match(html, /<strong>Standard Shipping<\/strong> · \$5\.00 \(before tax\)/)
+  assert.match(html, /<strong>Checkout shirt<\/strong><span class="muted"> · Small<\/span>/)
+  assert.match(html, /Quantity: 1<\/span>/)
+  assert.match(html, /email payment instructions separately/)
+  assert.doesNotMatch(html, /order_private_123|private@example\.com|shipping_address|paycol_private|client_secret|payment_collections|metadata|Private/)
+})
+
+test("order confirmation view renders Price unavailable for missing amounts instead of inventing zero or derived totals", () => {
+  const OrderConfirmationView = load(themeRoot + "order-confirmation-view.tsx").default
+  const html = render(OrderConfirmationView, {
+    order: {
+      displayId: 7,
+      currencyCode: "usd",
+      itemSubtotal: null,
+      shippingTotal: null,
+      taxTotal: null,
+      discountTotal: null,
+      total: null,
+      lines: [{ title: "Thing", variantTitle: null, quantity: 1, total: null }],
+      shippingMethods: [{ name: "Pickup", amount: null, isTaxInclusive: null }],
+    },
+  })
+  assert.equal((html.match(/<dd>Price unavailable<\/dd>/g) || []).length, 4, "the four non-total rows must not be fabricated")
+  assert.match(html, /<dt>Order total<\/dt><dd class="price">Price unavailable<\/dd>/)
+  assert.match(html, /<strong>Pickup<\/strong> · Price unavailable/)
+  assert.doesNotMatch(html, /\$0\.00|derived|undefined|null/)
+})
+
+test("order confirmation unavailable view is safe, static and free of cart reset or order identity controls", () => {
+  const view = load(themeRoot + "order-confirmation-unavailable-view.tsx")
+  const html = render(view.default, { safeMessage: "We could not refresh checkout. Please try again shortly." })
+  assert.match(html, /<h1>Order confirmation unavailable<\/h1>/)
+  assert.match(html, /role="alert">We could not refresh checkout\. Please try again shortly\.<\/p>/)
+  assert.match(html, /href="\/checkout\/confirmation">Try loading your confirmation again<\/a>/)
+  assert.doesNotMatch(html, /Reset saved cart|order_private|paycol_|payses_|client_secret|email|shipping_address/)
 })
 
 test("cart controller passes only public cart and client callbacks to the real theme", () => {
@@ -1969,7 +2256,7 @@ test("cart controller passes only public cart and client callbacks to the real t
   assert.doesNotMatch(sources.get(themeRoot + "cart-view.tsx"), /useCartMutation|sendCartMutation|cart-server|cart-client|cart-api|fetch\s*\(|process\.env|navigator|cookies/)
   assert.match(sources.get("components/checkout-form.tsx"), /^"use client"/)
   assert.match(sources.get(themeRoot + "checkout-view.tsx"), /^"use client"/)
-  assert.doesNotMatch(sources.get(themeRoot + "checkout-view.tsx"), /useCheckoutMutation|sendCheckoutMutation|checkout-server|checkout-client|fetch\s*\(|process\.env|navigator|cookies/)
+  assert.doesNotMatch(sources.get(themeRoot + "checkout-view.tsx"), /useCheckoutMutation|sendCheckoutMutation|sendCheckoutOrder|checkout-server|checkout-client|fetch\s*\(|process\.env|navigator|cookies/)
 })
 
 test("real cart view preserves form wiring line keys labels bounds and remount-on-quantity", () => {

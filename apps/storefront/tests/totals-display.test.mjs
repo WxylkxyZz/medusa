@@ -71,7 +71,13 @@ async function renderCheckout(raw) {
     "@/themes/default/checkout-view": { default: CheckoutView },
     "@/lib/checkout-client": { sendCheckoutMutation: async () => ({ ok: true, message: "ok" }) },
   })
-  const state = { cart: checkoutCartProjection(toSavedCheckoutCart(raw)), shippingOptions: [], shippingState: "available" }
+  const state = {
+    cart: checkoutCartProjection(toSavedCheckoutCart(raw)),
+    shippingOptions: [],
+    shippingState: "available",
+    paymentProviders: [],
+    paymentState: "not-ready",
+  }
   return renderToStaticMarkup(createElement(CheckoutForm, { state }))
 }
 

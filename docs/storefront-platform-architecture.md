@@ -2,11 +2,11 @@
 
 > 状态：V1 边界已在当前单站点 Storefront 实现；多站点部署、运行时主题切换和生产能力仍是目标架构。
 >
-> 记录日期：2026-11-28
+> 记录日期：2026-11-28；Manual Payment 订单闭环更新：2026-12-21
 
 ## V1 当前实现状态
 
-本轮建立了单一 `default` presentation boundary：`src/themes/default/` 提供静态主题 descriptor、站点壳层、`HomeView`、`CatalogView`、`ProductDetailView`、`ProductNotFoundView`、`GlobalNotFoundView`、`CatalogNoticeView`、`CartLoadingView`、`CheckoutLoadingView`、Cart 视觉 View、Cart/Checkout unavailable 与 issue View、`CheckoutView`、`CheckoutNoActiveCartView`、`CheckoutEmptyCartView`、`ShippingView`、`ReturnsView`、共享 `PolicyShell`、tokens.css 和 V1 public-model contract。准确范围是静态首页、shell、`/store` 目录、`/store/[handle]` 成功详情及商品嵌套 not-found、全局未匹配 URL 的 404 占位基线、Cart、Checkout 与 Shipping/Returns 展示；不是全站页面迁移，也不是可切换主题系统。`app/store/page.tsx` 仍负责分页、Store API 调用、安全错误和页面级 View Model 组装；详情路由仍拥有动态渲染、数据获取、错误提示、404、metadata、canonical URL 和 JSON-LD。`app/cart/page.tsx` 仍负责服务端读取和恢复分支，`CartContents` / `useCartMutation` 继续作为客户端交互控制器。Checkout 中 `CheckoutForm` 保持 client interaction controller，负责状态与 mutations、乐观配送选项选择及失败回滚；`CheckoutView` 只接收状态/回调并负责 presentational UI；服务端 `/checkout` controller 仍加载状态并处理 recovery 分支；无活动购物车与空购物车的视觉内容委托 `CheckoutNoActiveCartView` / `CheckoutEmptyCartView`，unavailable 与 saved-cart issue markup 也委托主题 Views。安全错误映射与 issue 判定仍由路由/controller 拥有；Cart `ResetCart` 客户端 mutation 由 controller 作为 ReactNode slot 提供，其警告文案、按钮与反馈展示现委托 default theme `ResetCartView`（mutation、Web Locks、pending/uncertain 门控与 router refresh 仍归 controller）。路由保留服务读取、分支优先级/顺序、retry/link 语义、metadata、dynamic 与 `StoreLayout`，ready `CheckoutForm` 未变；Cart normal ready View 保持不变。现有 Adapter、checkout mutation、SEO 行为和公开模型契约未改变。
+本轮建立了单一 `default` presentation boundary：`src/themes/default/` 提供静态主题 descriptor、站点壳层、`HomeView`、`CatalogView`、`ProductDetailView`、`ProductNotFoundView`、`GlobalNotFoundView`、`CatalogNoticeView`、`CartLoadingView`、`CheckoutLoadingView`、Cart 视觉 View、Cart/Checkout unavailable 与 issue View、`CheckoutView`、`CheckoutNoActiveCartView`、`CheckoutEmptyCartView`、`OrderConfirmationView`、`OrderConfirmationUnavailableView`、`ShippingView`、`ReturnsView`、共享 `PolicyShell`、tokens.css 和 V1 public-model contract。准确范围是静态首页、shell、`/store` 目录、`/store/[handle]` 成功详情及商品嵌套 not-found、全局未匹配 URL 的 404 占位基线、Cart、Checkout、订单确认与 Shipping/Returns 展示；不是全站页面迁移，也不是可切换主题系统。`app/store/page.tsx` 仍负责分页、Store API 调用、安全错误和页面级 View Model 组装；详情路由仍拥有动态渲染、数据获取、错误提示、404、metadata、canonical URL 和 JSON-LD。`app/cart/page.tsx` 仍负责服务端读取和恢复分支，`CartContents` / `useCartMutation` 继续作为客户端交互控制器。Checkout 中 `CheckoutForm` 保持 client interaction controller，负责邮箱/地址/配送/支付选择状态、mutation、提交订单与失败重试；`CheckoutView` 只接收公开状态/回调并负责 presentational UI；服务端 `/checkout` 与 `/api/checkout/orders` controller 继续加载状态、执行 payment collection/session/complete 和 recovery 分支；无活动购物车与空购物车的视觉内容委托 `CheckoutNoActiveCartView` / `CheckoutEmptyCartView`，unavailable 与 saved-cart issue markup 也委托主题 Views。安全错误映射与 issue 判定仍由路由/controller 拥有；Cart `ResetCart` 客户端 mutation 由 controller 作为 ReactNode slot 提供，其警告文案、按钮与反馈展示委托 default theme `ResetCartView`（mutation、Web Locks、pending/uncertain 门控与 router refresh 仍归 controller）。路由保留服务读取、分支优先级/顺序、retry/link 语义、metadata、dynamic 与 `StoreLayout`。现有 Adapter、checkout payment/order mutation、SEO 行为和公开模型契约以平台层为权威。
 
 当前 Adapter / public View Model 路径为 `src/lib/medusa-http.ts`（HTTP transport）、`src/lib/store-api.ts`（Region 与目录 API/投影）、`src/lib/store.ts`（server-only 运行时配置与入口）、`src/lib/catalog.ts`（目录公开模型），以及 `src/lib/cart-*`、`src/lib/checkout-*`、`src/lib/policies.ts` 对应的业务模型。`src/themes/default/public-model-contract.ts` 只做 type-only 的公开模型边界标记，不复制 Medusa DTO，也不是发送给 Backend 的运行时协议。
 
@@ -346,7 +346,7 @@ ghcr.io/wxylkxyzz/medusa-storefront:theme-b-v1.0.0
 
 如果某个站点需要会员、积分、订阅、B2B 报价、特殊订单字段、客户账户或新的支付能力，则可能需要扩展 Adapter、Backend 或外部服务。UI 不能替代不存在的后端业务能力。
 
-当前项目的 Stripe、payment session、订单完成和最终购买流程仍未实现；新的 Theme 只能改变这些状态的展示，不能把未实现能力标记为已完成。
+当前项目已通过 Medusa 内置 Manual Provider（`pp_system_default`）实现 payment collection/session、订单完成、确认页与 Admin capture 的本地闭环；Stripe/Elements 在线卡支付、webhook 与最终线上购买仍未实现。新的 Theme 只能改变已实现状态的展示，不能把未实现能力标记为已完成。
 
 ## 10. Architecture Freeze V1 当前实现状态
 
@@ -354,7 +354,7 @@ V1 已在当前单站 Storefront 中逐步落地：`src/themes/default/` 是静�
 
 这不是 runtime theme switching、多站点部署或第二套主题的证明。主题不直接导入 Medusa SDK、transport、server service 或 route handler；购物车/Checkout mutation、安全校验、SEO、shipping 和 payment 边界保持在原有 platform/controller 层。当前发布工作流仍同时构建 Backend 与 Storefront 镜像，不能描述为已实现的 Storefront-only 发布。
 
-后续工作仍包括在保留客户端交互与安全边界的前提下迁移其余共享展示组件。静态首页、商品详情、商品专属嵌套 404、全局 404 占位基线、Cart、Checkout 与 Shipping/Returns 展示层已抽取，不再列为待办；全局 404 只是占位/基线，最终品牌视觉仍是单独设计工作；Checkout 无活动/空购物车视觉分支已抽取，但 unavailable 与 saved-cart recovery 展示片段仍内联，不能称为全部恢复分支展示抽取完成；404 判定仍归平台。Cart/Checkout 的服务端恢复与客户端 mutation 控制、policy resolution 与运行时业务规则仍留在原层，并非整个业务流程已主题化。下一步仍不是支付闭环：Stripe、payment session、订单完成和最终购买未实现。Next.js 升级、package 抽取、真实 multisite 与 runtime theme switching 均未在本轮实施。
+后续工作仍包括在保留客户端交互与安全边界的前提下迁移其余共享展示组件。静态首页、商品详情、商品专属嵌套 404、全局 404 占位基线、Cart、Checkout、订单确认与 Shipping/Returns 展示层已抽取，不再列为待办；全局 404 只是占位/基线，最终品牌视觉仍是单独设计工作；Checkout 无活动/空购物车视觉分支已抽取，但 recovery 展示片段仍有内联部分，不能称为全部恢复分支展示抽取完成；404 判定仍归平台。Cart/Checkout 的服务端恢复与客户端 mutation 控制、policy resolution 与运行时业务规则仍留在原层，并非整个业务流程已主题化。阶段一 Manual Payment 订单闭环已实现并通过真实本地验收；Stripe/Elements、webhook 在线卡支付、客户账户、订单历史和最终品牌 UI 仍待后续。Next.js 升级、package 抽取、真实 multisite 与 runtime theme switching 均未在本轮实施。
 
 ### CartFeedback 展示层抽取验证（2026-11-30，独立复核报告）
 

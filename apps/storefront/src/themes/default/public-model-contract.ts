@@ -7,7 +7,12 @@ export type {
   AddressInput,
   CheckoutAddress,
   CheckoutCart,
+  CheckoutOrder,
   CheckoutState,
+  OrderLine,
+  OrderShippingMethod,
+  PaymentProvider,
+  PaymentState,
   ShippingOption,
 } from "@/lib/checkout"
 export type { PolicyMetadata, ShippingState, ReturnsState } from "@/lib/policies"

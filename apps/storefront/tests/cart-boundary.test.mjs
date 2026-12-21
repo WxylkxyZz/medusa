@@ -177,6 +177,14 @@ test("cart runtime base URL survives Next inlining and actual server cookie adap
     assert.equal(calls[2][2].secure, true)
     assert.equal(calls[3][2].secure, true)
     assert.equal(calls[3][2].maxAge, 0)
+    const orderCookie = await exports.getOrderCookie()
+    assert.equal(orderCookie.read(), "cart_offline")
+    orderCookie.save("order_new")
+    orderCookie.clear()
+    assert.deepEqual(calls.slice(4).map(([name, value, options]) => [name, value, options.secure, options.httpOnly, options.sameSite, options.path, options.maxAge]), [
+      [policy.ORDER_COOKIE, "order_new", true, true, "lax", "/checkout", 3600],
+      [policy.ORDER_COOKIE, "", true, true, "lax", "/checkout", 0],
+    ])
   } finally {
     if (previous === undefined) delete process.env[name]
     else process.env[name] = previous

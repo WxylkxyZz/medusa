@@ -265,17 +265,15 @@ run_start() {
     return 1
   }
 
-  if ! key_configured; then
-    printf 'Protected publishable key is absent; running the idempotent local bootstrap.\n'
-    if ! compose exec -T \
-      -e "LOCAL_ADMIN_EMAIL=${LOCAL_ADMIN_EMAIL:-}" \
-      -e "LOCAL_PUBLISHABLE_KEY_FILE=$KEY_FILE" \
-      backend-server npm run bootstrap:local --workspace=@b2c/backend \
-      >"$BOOTSTRAP_LOG" 2>&1; then
-      printf 'ERROR: local bootstrap failed. Ensure an existing local admin matches LOCAL_ADMIN_EMAIL (or the documented default), then retry.\n' >&2
-      printf 'Protected diagnostic log: %s\n' "$BOOTSTRAP_LOG" >&2
-      return 1
-    fi
+  printf 'Running the idempotent local bootstrap so current local fixtures are applied.\n'
+  if ! compose exec -T \
+    -e "LOCAL_ADMIN_EMAIL=${LOCAL_ADMIN_EMAIL:-}" \
+    -e "LOCAL_PUBLISHABLE_KEY_FILE=$KEY_FILE" \
+    backend-server npm run bootstrap:local --workspace=@b2c/backend \
+    >"$BOOTSTRAP_LOG" 2>&1; then
+    printf 'ERROR: local bootstrap failed. Ensure an existing local admin matches LOCAL_ADMIN_EMAIL (or the documented default), then retry.\n' >&2
+    printf 'Protected diagnostic log: %s\n' "$BOOTSTRAP_LOG" >&2
+    return 1
   fi
 
   local publishable_key

@@ -54,7 +54,7 @@ describe("order notifications subscriber", () => {
       customer_id: "cus_123",
       currency_code: "usd",
       total: 25,
-      items: [{ title: "T-shirt", quantity: 1 }],
+      items: [{ title: "T-shirt", variant_title: "Medium", quantity: 1 }],
     })
 
     await orderNotifications({
@@ -80,6 +80,13 @@ describe("order notifications subscriber", () => {
         trigger_type: "order.placed",
         resource_id: "order_123",
         idempotency_key: "order-placed:order_123",
+        data: {
+          order_id: "order_123",
+          display_id: 42,
+          currency_code: "usd",
+          total: 25,
+          items: [{ title: "T-shirt", variant_title: "Medium", quantity: 1 }],
+        },
         content: expect.objectContaining({ subject: "Order 42 confirmed" }),
       })
     )

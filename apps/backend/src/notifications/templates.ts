@@ -37,6 +37,29 @@ function asNumber(value: unknown): number | undefined {
     return Number.isFinite(parsed) ? parsed : undefined
   }
 
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const candidate = value as {
+      numeric?: unknown
+      raw?: { value?: unknown }
+    }
+    if (
+      typeof candidate.numeric === "number" &&
+      Number.isFinite(candidate.numeric)
+    ) {
+      return candidate.numeric
+    }
+    if (
+      candidate.raw &&
+      (typeof candidate.raw.value === "string" ||
+        typeof candidate.raw.value === "number")
+    ) {
+      const parsed = Number(candidate.raw.value)
+      if (Number.isFinite(parsed)) {
+        return parsed
+      }
+    }
+  }
+
   return undefined
 }
 

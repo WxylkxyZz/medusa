@@ -3,7 +3,7 @@ import { cookies } from "next/headers"
 import { CartError } from "./cart"
 import { createCartApi } from "./cart-api"
 import { createCartService } from "./cart-service"
-import { CART_COOKIE, cartCookiePolicy } from "./cart-policy"
+import { CART_COOKIE, ORDER_COOKIE, cartCookiePolicy, orderCookiePolicy } from "./cart-policy"
 import { CatalogError } from "./store-api"
 import { getStore, readStoreEnvironment } from "./store"
 
@@ -16,6 +16,15 @@ export async function getCartCookie() {
     read: () => jar.get(CART_COOKIE)?.value,
     save: (id: string) => jar.set(CART_COOKIE, id, options),
     clear: () => jar.set(CART_COOKIE, "", { ...options, maxAge: 0 }),
+  }
+}
+export async function getOrderCookie() {
+  const jar = await cookies()
+  const { options } = orderCookiePolicy(runtimeBaseUrl())
+  return {
+    read: () => jar.get(ORDER_COOKIE)?.value,
+    save: (id: string) => jar.set(ORDER_COOKIE, id, options),
+    clear: () => jar.set(ORDER_COOKIE, "", { ...options, maxAge: 0 }),
   }
 }
 export async function getCartService() {

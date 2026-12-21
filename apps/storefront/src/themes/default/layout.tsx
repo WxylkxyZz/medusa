@@ -15,7 +15,7 @@ export default function DefaultThemeLayout({ children }: { children: React.React
         <div className="site-footer-inner">
           <div className="site-footer-brand">
             <Link className="site-footer-name" href="/">B2C Store</Link>
-            <p>Product catalog and guest cart · Checkout address and shipping foundation</p>
+            <p>Product catalog, guest cart, and checkout</p>
           </div>
           <div className="site-footer-links">
             <p className="site-footer-heading">Shop</p>
@@ -30,7 +30,7 @@ export default function DefaultThemeLayout({ children }: { children: React.React
               <li><Link href="/shipping">Shipping</Link></li>
               <li><Link href="/returns">Returns</Link></li>
             </ul>
-            <p className="site-footer-notice">Payment not configured</p>
+            <p className="site-footer-notice">Guest checkout available</p>
           </div>
         </div>
       </footer>

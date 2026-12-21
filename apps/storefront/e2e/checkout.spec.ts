@@ -1,11 +1,13 @@
 import { expect, test } from "@playwright/test"
 
 const expectedResourceDiagnostic = /^Failed to load resource: the server responded with a status of \d{3}\b/
-const forbiddenCheckoutPath = /(?:payment|session|order|complete)/i
+const directBackendPath = /^\/(?:store\/(?:carts|payment-collections|payment-providers|orders|shipping-options|regions|products)|admin\/)/i
 
 test("guest checkout address and real shipping option flow", async ({ browser, baseURL }) => {
   // The shared Playwright config disables trace/video; this disposable context has no persistent storage.
-  const context = await browser.newContext({ baseURL: baseURL ?? "http://localhost:8000" })
+  const storefrontBase = baseURL ?? "http://localhost:8000"
+  const storefrontOrigin = new URL(storefrontBase).origin
+  const context = await browser.newContext({ baseURL: storefrontBase })
   const page = await context.newPage()
   const consoleErrors: string[] = []
   const pageErrors: string[] = []
@@ -17,8 +19,11 @@ test("guest checkout address and real shipping option flow", async ({ browser, b
   page.on("pageerror", (error) => pageErrors.push(error.message))
   await context.route("**/*", async (route) => {
     const request = route.request()
-    const path = new URL(request.url()).pathname
-    if (forbiddenCheckoutPath.test(path)) {
+    const url = new URL(request.url())
+    const path = url.pathname
+    const sameOriginCheckoutApi = url.origin === storefrontOrigin && (path === "/api/checkout" || path.startsWith("/api/checkout/"))
+    const directBackend = !sameOriginCheckoutApi && (directBackendPath.test(path) || (url.origin !== storefrontOrigin && path.startsWith("/store/")))
+    if (directBackend) {
       forbiddenRequests.push(`${request.method()} ${path}`)
       await route.abort("blockedbyclient")
       return
@@ -42,9 +47,10 @@ test("guest checkout address and real shipping option flow", async ({ browser, b
     await expect(page.getByRole("status").filter({ hasText: "Item added to your cart." })).toBeVisible()
 
     await page.goto("/checkout", { waitUntil: "networkidle" })
-    await expect(page.getByRole("heading", { level: 1, name: "Checkout foundation", exact: true })).toBeVisible()
+    await expect(page.getByRole("heading", { level: 1, name: "Checkout", exact: true })).toBeVisible()
     await expect(page.getByRole("heading", { level: 2, name: "Shipping address", exact: true })).toBeVisible()
 
+    await page.getByLabel(/^Email/).fill("test.customer@example.com")
     await page.getByLabel(/First name/).fill("Test")
     await page.getByLabel(/Last name/).fill("Customer")
     await page.getByLabel(/Address line 1/).fill("1 Main Street")
@@ -73,7 +79,9 @@ test("guest checkout address and real shipping option flow", async ({ browser, b
     await expect(totals.locator("dt").filter({ hasText: "Items subtotal (before tax)" }).locator("xpath=following-sibling::dd[1]")).toHaveText("$10.00")
     await expect(totals.locator("dt").filter({ hasText: "Shipping reported by store" }).locator("xpath=following-sibling::dd[1]")).toHaveText("$5.00")
     await expect(totals.locator("dt").filter({ hasText: "Estimated total reported by store" }).locator("xpath=following-sibling::dd[1]")).toHaveText("$15.00")
-    await expect(page.getByRole("button", { name: "Payment unavailable", exact: true })).toBeDisabled()
+    await expect(page.getByRole("radio", { name: /Pay later \/ Bank transfer/ })).toBeVisible()
+    await expect(page.getByText(/We'll email you payment instructions after you place your order\./)).toBeVisible()
+    await expect(page.getByRole("button", { name: "Place order", exact: true })).toHaveCount(0)
 
     expect(forbiddenRequests).toEqual([])
     expect(pageErrors).toEqual([])

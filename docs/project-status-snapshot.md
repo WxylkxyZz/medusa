@@ -1,6 +1,14 @@
 # 项目详细进度快照
 
-记录时间：2026-11-28（UTC）。本文件记录当前源码基线与本轮工作区状态，不代表已发布状态。
+记录时间：2026-12-21（UTC）。本文件顶部记录当前源码基线；下方按日期保留的历史快照不代表最新状态，也不代表已发布状态。
+
+## Manual Payment 与订单闭环（2026-12-21）
+
+- **后端：** Medusa 2.23 默认注册内置 Manual Provider `pp_system_default`；`bootstrap-local` 幂等保留已有 providers 并关联 US/USD Region，返回 `payment_provider_id`。Resend 模板修复 `BigNumber` 总额识别，订单确认邮件渲染订单号与总额；`RESEND_API_URL` 可经运行环境指向本地 Resend 兼容测试收件箱。
+- **Storefront：** Checkout 采集必需邮箱、地址和配送方式，动态加载当前 Region 的已启用支付方式；Manual 显示为 `Pay later / Bank transfer`。新增同源 `/api/checkout/orders`，从 HttpOnly cart cookie 创建/复用 payment collection、初始化 session、complete cart；成功后设置短期 HttpOnly `medusa_guest_order` 并清除 cart cookie，跳转 `/checkout/confirmation`。
+- **确认与幂等：** `/checkout/confirmation` 为动态/noindex/no-referrer，仅用 HttpOnly order cookie 读取公开订单投影，展示订单号、金额、配送方式和行项目；不暴露内部 order ID、邮箱、地址或 payment session。提交使用共享 Web Lock、ref/disabled/aria-busy 双门控，不自动重试；同一已完成 cart 的 complete 重试返回同一订单。
+- **真实本地验收：** 6 项 Playwright 全部通过（含新增 Manual Payment 下单）；Admin API capture 后 `payment_status: captured`，fulfillment 后 `fulfillment_status: fulfilled`；库存与预留按 Medusa 默认流程变化；Resend 测试收件箱捕获订单确认和发货邮件；重复 complete 不新增订单或 `order.placed` 通知；库存竞争失败返回安全 409 且不建单。离线测试为 Backend 36 + Storefront 265。
+- **仍未实现：** Stripe/Elements、在线卡确认与 webhook、客户账户、搜索、最终品牌 UI、Caddy、staging/production、备份恢复与生产依赖审计处置。
 
 ## Storefront Architecture Freeze V1
 
@@ -272,18 +280,16 @@ Controller/Adapter、路由、SEO/metadata、Region projection、主单位价格
 
 ## 5. Checkout 与明确边界
 
-结账基础流程已实现：HttpOnly cart cookie、地址收集/更新、真实 shipping option 查询、服务端归属校验和 shipping method 写入逻辑，以及安全错误状态。展示层已进一步拆分：`CheckoutForm` 是客户端交互 controller，default theme `CheckoutView` 是 presentational UI；服务端 `/checkout` controller 仍加载状态和 recovery。支付区域仅显示不可用。
+Checkout 已实现 HttpOnly cart cookie、邮箱/地址收集更新、真实 shipping option 查询、服务端归属校验、shipping method 写入、动态 payment provider 列表、payment collection/session、complete cart、订单确认页及安全错误/幂等重试。`CheckoutForm` 是客户端交互 controller，default theme `CheckoutView` 是 presentational UI；服务端 `/checkout` 与 `/api/checkout/orders` 仍负责状态加载、cookie 交付、支付/订单写入与 recovery。
 
 明确未实现且本轮不扩大范围：
 
-- Stripe 或其他支付采集
-- payment collection / payment session
-- cart complete、订单提交、订单页面和最终购买
-- 搜索、账号体系
+- Stripe/Elements 或在线卡支付确认、支付 webhook
+- 客户账户、订单历史和搜索
 - Admin HTTP multipart 图片上传验证
 - 最终品牌视觉设计
 
-运行验收没有调用 payment、Stripe、order completion、Resend 或 R2；通知模板/订阅器不代表订单闭环已打通。
+Manual Payment 本地闭环已通过真实 Playwright、Admin capture/fulfillment、库存和 Resend 测试收件箱验证；Manual 不实际在线扣款，不能据此宣称 Stripe 或正式线上收款已就绪。
 
 ## 6. 前序真实 Medusa 验收的基础设施留存（历史）
 

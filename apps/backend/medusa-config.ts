@@ -45,6 +45,7 @@ const redisModules = process.env.REDIS_URL
 
 const resendApiKey = process.env.RESEND_API_KEY?.trim()
 const resendFromEmail = process.env.RESEND_FROM_EMAIL?.trim()
+const resendApiUrl = process.env.RESEND_API_URL?.trim()
 const resendConfigured = Boolean(resendApiKey && resendFromEmail)
 const resendPartiallyConfigured = Boolean(resendApiKey || resendFromEmail)
 
@@ -72,6 +73,7 @@ const notificationProviders = [
           channels: ["email"],
           api_key: resendApiKey,
           from: resendFromEmail,
+          ...(resendApiUrl ? { api_url: resendApiUrl } : {}),
         },
       }
     : {
