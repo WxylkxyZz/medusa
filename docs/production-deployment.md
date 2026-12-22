@@ -12,13 +12,13 @@
 
 ## 发布候选镜像
 
-在默认分支运行 `Release backend candidate`，输入当前 Medusa 版本的正整数序号和 `BUILD_CANDIDATE`。工作流从锁文件和依赖声明校验版本，拒绝已存在的候选标签，输出 `ghcr.io/wxylkxyzz/medusa-backend:2.23.0-1` 形式的标签、源提交、镜像 digest 和候选清单。镜像不可覆盖由工作流和包的写入权限共同约束；不要用其他凭证手工重写版本标签。Storefront 独立发布，本模板接受站点自建的兼容 Storefront 镜像。
+在默认分支运行 `Release backend candidate`，输入当前 Medusa 版本的正整数序号和 `BUILD_CANDIDATE`。工作流从锁文件和依赖声明校验版本，拒绝已存在的候选标签，并输出标签、源提交、镜像 digest 和候选清单。Instabox 验收使用私有 GHCR 包 `ghcr.io/wxylkxyzz/medusa-backend-private` 与 `ghcr.io/wxylkxyzz/medusa-storefront-private`。当前后端候选 `2.23.0-1` 不含 `b4fa35b` 的空库国家关联修复。下一候选 `2.23.0-2` 应从 `b4fa35b` 或其后继提交发布，先跑质量门禁并确认 digest。下一候选序号为 `2`，对应 tag `2.23.0-2`，workflow 输出的最终 digest 和 manifest 为部署依据。不要手工重写版本标签。Storefront 独立发布，生产配置按批准的私有包 digest 固定。
 
 验收后运行 `Promote backend latest`，提供验收记录引用、候选标签、对应 digest 和 `PROMOTE_LATEST`。它只移动 `latest`，不重建。部署文件仍使用 `name@sha256:...`，不能改为 `latest`。首次发布应另从未登录的环境核对匿名拉取失败，防止把已有公开包误当私有包。
 
 ## 环境变量
 
-把 `infra/production/.env.example` 复制到 `infra/production/.env`，权限设为 `0600`。三个独立的随机值用于 `POSTGRES_PASSWORD`、`JWT_SECRET`、`COOKIE_SECRET`；在受保护终端每项分别运行 `openssl rand -hex 32`。不要用应用容器传递 GHCR 或备份凭证。不要在当前 shell 中导出覆盖同名 Compose 变量的值。
+把 `infra/production/.env.example` 复制到 `infra/production/.env`。若 systemd 以 `medusa` 用户运行备份任务，将文件设为 `root:medusa`、权限 `0640`；其他部署方式使用仅部署账户可读的权限。三个独立的随机值用于 `POSTGRES_PASSWORD`、`JWT_SECRET`、`COOKIE_SECRET`；在受保护终端每项分别运行 `openssl rand -hex 32`。不要用应用容器传递 GHCR 或备份凭证。不要在当前 shell 中导出覆盖同名 Compose 变量的值。
 
 | 变量 | 要求及默认值 |
 | --- | --- |
@@ -36,7 +36,7 @@
 
 `REDIS_URL`、外部站点 URL、CORS 和内部 Store API 地址由 Compose 根据服务名和域名配置。Stripe 尚未接入，不需要配置 Stripe 密钥。验证 env 时使用 `--render` / `config --quiet`，不要输出完整解析配置（它包含密钥）。
 
-备份使用独立的 `/etc/medusa/postgres-backup.env`，变量为 `R2_BACKUP_ENDPOINT`、`R2_BACKUP_BUCKET`、`R2_BACKUP_ACCESS_KEY_ID`、`R2_BACKUP_SECRET_ACCESS_KEY`（必填），`R2_BACKUP_REGION=auto`、`R2_BACKUP_PREFIX=postgres/`（可选），以及 `RESTORE_DRILL_POSTGRES_IMAGE`、`RESTORE_DRILL_MIN_TABLES`；详细契约见 [备份说明](../infra/production/backup/README.md)。备份 R2 凭证只需该私有桶的 list/get/put，不需要写进应用 `.env`。
+备份使用独立的 `/etc/medusa/postgres-backup.env`，变量为 `R2_BACKUP_ENDPOINT`、`R2_BACKUP_BUCKET`、`R2_BACKUP_ACCESS_KEY_ID`、`R2_BACKUP_SECRET_ACCESS_KEY`（必填），`R2_BACKUP_REGION=auto`、`R2_BACKUP_PREFIX=postgres/`、`PRODUCTION_COMPOSE_PROJECT=b2c-medusa-production`（可选），以及 `RESTORE_DRILL_POSTGRES_IMAGE`、`RESTORE_DRILL_MIN_TABLES`；详细契约见 [备份说明](../infra/production/backup/README.md)。备份 R2 凭证只需该私有桶的 list/get/put，不需要写进应用 `.env`。
 
 ## 首次部署步骤
 
@@ -52,18 +52,22 @@ compose_prod up -d postgres redis migrate backend-server backend-worker caddy
 compose_prod ps -a
 ```
 
-确认 `migrate` 成功退出、`backend-server` 健康，且 API 域名 HTTPS 已可用。通过 Medusa Admin 邀请命令建立首位管理员（在受控终端运行，不转存邀请输出），完成下一节初始化：
+确认 `migrate` 成功退出、`backend-server` 健康。使用 Admin 初始化流程时，确认 API 域名 HTTPS 已可用后邀请首位 Admin，再按下一节在 Admin 中配置站点。使用 seed 流程时跳过这里的邀请命令，先运行 seed 并检查 Region、渠道和支付关联，再邀请首位 Admin。两种流程完成站点基础配置后，在 `.env` 中填写对应渠道的 publishable key 并执行 `compose_prod up -d storefront`。
 
 ```bash
 compose_prod exec -w /app/apps/backend backend-server \
   npx --no-install medusa user --invite --email ops@example.com
 ```
-
-在 `.env` 中填写选定站点的 publishable key 后，执行 `compose_prod up -d storefront`。从浏览器或独立客户端验收 HTTPS 店面、`/store` 和 Admin 入口，不把健康检查成功等同于可下单。正式入口还指向旧站时，先用专用验收域名和对应 env 进行演练，再安排切换。
+从浏览器或独立客户端验收 HTTPS 店面、`/store` 和 Admin 入口，不把健康检查成功等同于可下单。正式入口还指向旧站时，先用专用验收域名和对应 env 进行演练，再安排切换。
 
 ## 站点初始化
 
-创建第一个 Admin 后，在 Admin 设置 Store、货币、Region、销售渠道、publishable API key 及其渠道关联。Manual 支付继续使用 `pp_system_default`，必须关联到对应 Region；配置实际库存地点、配送选项、价格和产品，不使用本地 `TEST-001` fixture。Storefront 默认国家应与 Region 匹配。
+空库执行 `migrate` 只建立 Medusa schema，不会自动生成站点的 Store、货币、国家、Region、销售渠道、publishable API key、库存地点、配送选项、价格或商品。生产镜像不包含本地 `bootstrap-local` fixture，因此不能用 `bootstrap-local` 初始化生产库。选择以下一种受控流程。
+
+- **Admin 初始化**：先通过 Medusa CLI 邀请并创建首位 Admin，再在 Admin 设置 Store、货币、国家和 Region、销售渠道及 publishable API key，并关联实际库存地点、配送选项、价格和产品。Manual 支付 `pp_system_default` 必须关联到目标 Region，Storefront 默认国家与 Region 国家匹配。
+- **部署方 seed 初始化**：先准备只读挂载的 `site-seed/index.cjs`，通过下述 Compose `run` 命令执行。seed 负责按需创建首站必需的 Store、货币、国家、Region、销售渠道及 `pp_system_default` 关联，再通过 CLI 邀请首位 Admin 或由 seed 明确创建受控管理员。之后在 Admin 或 seed 中配置实际库存、配送、价格和商品。
+
+不能在空库中先要求 Admin 配好 Region 再运行负责创建 Region 的 seed。选择 seed 时先 seed，再邀请 Admin。选择纯 Admin 流程时由 Admin 直接完成所有站点基础配置。
 
 若由部署方自动初始化，提供只读挂载的 `site-seed/index.cjs`，由后端镜像中的 `bootstrap:site` 手工执行。该文件是**受信任、经审核的部署代码**，以服务身份加载，不能从不可信地址动态下载。入口示例：
 
@@ -76,22 +80,25 @@ module.exports = async ({ container }) => {
 seed 用稳定标识按需创建；关联先检查后写入。不覆盖现有商品、价格、库存、用户或支付配置，不输出凭证。执行完记录实际结果，再执行一次验证不重复。后续发布不自动执行 seed。部署脚本可以挂载其私有数据目录，但不要把 seed 或数据打进镜像。
 
 ```bash
+test -f "$PWD/infra/production/site-seed/index.cjs"
 compose_prod run --rm --no-deps \
-  -v "$PWD/infra/production/site-seed:/app/apps/backend/site-seed:ro" \
+  --volume "$PWD/infra/production/site-seed:/app/apps/backend/site-seed:ro" \
   backend-server npm run bootstrap:site --workspace=@b2c/backend
 ```
+
+此命令使用 Compose 中 `backend-server` 的生产环境变量和同一 Backend digest，并覆盖该服务默认的 `medusa start` 命令。运行前须确认 `migrate` 已成功；`--no-deps` 保证 seed 不会意外重启依赖。若 Compose 文件从其他目录调用，seed 挂载源路径仍相对于执行命令的当前目录，应使用绝对路径。
 
 ## 备份与恢复演练
 
 在 [独立备份配置](../infra/production/backup/README.md) 中设置私有 R2 桶及 `postgres/` 前缀的 30 天过期规则；按文档安装每日 timer，并为失败或最近成功备份超过 24 小时配置告警。每日备份的 RPO 目标是 24 小时，不保证失败时仍能达到。上线和升级前额外完成一次 `pg_dump`。
 
-示例 systemd 以 `medusa` 用户运行并读取 `infra/production/.env`；部署时应让 `medusa` 服务用户能访问仓库目录和该 env 文件（例如 `root:medusa`、`0640`），或按实际运行用户调整 unit，禁止 world-readable。备份 R2 凭证只在 `/etc/medusa/postgres-backup.env`（建议 `root:medusa`、`0640`）。
+示例 systemd 以 `medusa` 用户运行备份服务并读取 `infra/production/.env`；部署时应让 `medusa` 服务用户能访问仓库目录和该 env 文件，建议使用 `root:medusa`、`0640`，禁止 world-readable。恢复服务不读取生产 Compose env，只需要 `/etc/medusa/postgres-backup.env` 和 Docker 访问。备份 R2 凭证只在 `/etc/medusa/postgres-backup.env`，建议使用 `root:medusa`、`0640`。
 
-`production-postgres-restore-drill.sh` 校验远端备份及校验文件，恢复到无网络的独立临时 PostgreSQL。默认表数验证只证明可恢复；验收另外在隔离站点副本上核对实际商品、订单及关联，并记录恢复时间。数据库备份不包含 R2 商品图片对象；媒体桶另配保留和恢复策略。
+`production-postgres-restore-drill.sh` 校验远端备份及校验文件，恢复到无网络的独立临时 PostgreSQL。它不使用 Compose 项目或连接 production Compose 网络；`PRODUCTION_COMPOSE_PROJECT` 仅用于 backup 脚本定位生产 `postgres` 服务。默认表数验证只证明可恢复；验收另外在隔离站点副本上核对实际商品、订单及关联，并记录恢复时间。数据库备份不包含 R2 商品图片对象；媒体桶另配保留和恢复策略。
 
 ## 升级与回滚
 
-1. 对齐后端 Medusa 依赖与锁文件；检查官方变更，跑 lint、typecheck、build 与 Backend ≥39 / Storefront ≥265 / Playwright ≥6 的回归。
+1. 对齐后端 Medusa 依赖与锁文件；检查官方变更，跑 lint、typecheck、build 与 Backend ≥42 / Storefront ≥265 / Playwright ≥6 的回归。当前离线测试数为 42/265；Playwright 6 项为此前真实本地通过基线，涉及源码变更时需在候选环境重跑。
 2. 发布不可覆盖的版本候选，记录 Git 提交与 GHCR digest；在干净环境用 digest 验证镜像，并在非空站点副本上演练升级。后端、Worker、迁移使用同一 digest。
 3. 逐站串行发布。进入维护窗口，暂停写流量和 Worker，完成升级前备份后再运行一次性迁移。迁移成功才启动新版 Server 和 Worker；核对健康、Admin、店面、订单和 Worker 事件后恢复流量。单机不承诺无停机。
 4. **旧镜像不会回滚数据库。** 只有已验证 schema 兼容时才能单独回退镜像。否则暂停写入，把升级前的备份恢复到独立库，验证后显式切换连接，并用旧 digest 启动。逐笔对账快照之后的订单、线下收款、邮件和媒体变更；不盲目重放或覆盖原库。
@@ -111,12 +118,23 @@ compose_prod run --rm --no-deps \
 
 商品图片 multipart 接口只接受 JPEG、PNG、WebP；声明类型、扩展名和文件签名必须一致。每文件 5 MiB、每请求最多 4 张，并受 Caddy 总请求上限约束，大批量分次上传。这是商品图入口的防护，不等同于完整图像解码或其他入口（例如预签名直传）的媒体策略。
 
-## 本轮已验证与待主机验收
+## 当前验收状态与剩余工作
 
-已在本地隔离环境验证：
+已在 Instabox 隔离部署验收：
 
-- 生产镜像构建（默认删除本地 fixtures）、空库迁移、`/health`、`bootstrap:site` 挂载 seed；Admin multipart 上传 401/200/400/413/删除/静态 404。
-- 真实 R2（本地已配置桶）Admin 上传 → 商品关联/Admin 回显 → Storefront 目录与详情页展示 `cdn.xelora.cc.cd` 图片 → 删除商品后 404 → 删除文件后绕过 CDN 缓存的 URL 404。CDN 边缘可能短暂缓存旧对象，判断删除以对象接口或缓存绕过结果为准，必要时清理缓存。
-- 生产 Compose 模板的离线配置校验与渲染、私有发布/推进脚本单测 9 项、备份/隔离恢复脚本 mock 测试 13 项；根 Backend **39** / Storefront **265** 测试与 Playwright **6/6** 通过。
+- 私有 GHCR 包 `ghcr.io/wxylkxyzz/medusa-backend-private` 与 `ghcr.io/wxylkxyzz/medusa-storefront-private` 按 digest 拉取成功。原公开包保留，候选 `latest` 未推进。
+- 空库迁移成功，API `/health`、Admin `/app`、Storefront `/store` 经 Caddy 主机回环 HTTP 返回 200。此项不证明公网 HTTPS、公开 Admin 或域名可访问。
+- Admin 上传真实 R2 成功，商品关联、Admin 刷新回显和 Storefront SSR 输出图片 URL 通过；未登录为 401，伪装图片为 400。`assets.nivo.cc.cd` 未解析，因此未验收公开媒体域名和浏览器实际图片加载。
+- 数据库备份上传至私有 `medusa-backup` 桶的 `acceptance-20261222/` 前缀，通过校验后在 `--network none` 独立 PostgreSQL 容器恢复成功，检测到 151 张用户表。尚未核对恢复后商品、订单和关联。
+- `b4fa35b` 修复了空库 bootstrap 对 US Region 国家关联的误判。全新空库首次及重复初始化都通过；Instabox 验收使用只读挂载注入此修复，已验收镜像并未包含该脚本。新候选需以 `b4fa35b` 或其后继提交构建。
+- 离线质量结果已更新为 Backend **42**、Storefront **265**；Playwright **6/6** 为此前通过记录。最近空库修复的 Backend lint/typecheck 与 `git diff --check` 通过。
 
-尚未在真实主机验收（需主机、DNS、真实生产 R2 备份桶与私有 GHCR 权限）：私有 GHCR 匿名拒绝/授权拉取、Caddy 自动 HTTPS、真实站点 30 分钟首次上线、真实备份上传与恢复演练、非空站点升级与回滚。
+### 剩余工作
+
+- 将 `b4fa35b` 国家校验逻辑纳入正式通用 bootstrap/部署 seed，发布新后端候选，并用该镜像在全新空卷完成首次和重复初始化。
+- `api.nivo.cc.cd` 和 `assets.nivo.cc.cd` 仍未解析。DNS 记录就绪后验证 Caddy 自动 HTTPS、Admin 登录、Storefront、R2 自定义媒体域名和浏览器真实图片加载。DNS 切换前不宣称公网 HTTPS 或正式域名验收通过。
+- 验证两个私有包匿名拉取失败、授权 digest 拉取成功。隔离部署中授权拉取已经成功。
+- 配置每日 systemd timer、R2 `postgres/` 前缀 30 天生命周期及失败/最近成功超过 24 小时告警。
+- 在独立站点副本恢复并核对代表性商品、订单与关联，记录备份时间和恢复耗时。当前 151 张用户表的检查只证明结构可恢复。
+- 用正式 seed、邮件配置完成首次上线流程和 30 分钟计时。当前空库模板尚未完成正式站点初始化、邮件投递和完整购物下单验收。
+- 以非空站点副本验证升级、迁移失败处理和回滚。旧镜像只可在 schema 兼容时回退；已执行不兼容迁移时须恢复升级前备份到独立库、核验数据并显式切换，回滚后对账快照之后的订单、线下收款、邮件和媒体变更。不得把仅启动旧镜像描述为数据库回滚。

@@ -24,7 +24,8 @@ days. The scripts do not delete old backups themselves.
 
 The backup script runs on the production host and:
 
-1. Uses `docker compose -f infra/production/compose.yaml --env-file infra/production/.env`
+1. Uses the fixed Compose project `b2c-medusa-production` with
+   `docker compose --project-name b2c-medusa-production -f infra/production/compose.yaml --env-file infra/production/.env`
    with the `postgres` service. Database connection values are read from the
    container's `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`; the
    password is never placed in host command-line arguments or printed.
@@ -60,6 +61,7 @@ units load it with `EnvironmentFile=`.
 | `R2_BACKUP_SECRET_ACCESS_KEY` | yes | — | Backup-only R2 secret |
 | `R2_BACKUP_REGION` | no | `auto` | R2 S3 region |
 | `R2_BACKUP_PREFIX` | no | `postgres/` | Object key prefix matching the lifecycle rule |
+| `PRODUCTION_COMPOSE_PROJECT` | no | `b2c-medusa-production` | Compose project containing the production PostgreSQL service |
 | `PRODUCTION_COMPOSE_FILE` | no | `<repo>/infra/production/compose.yaml` | Compose file |
 | `PRODUCTION_ENV_FILE` | no | `<repo>/infra/production/.env` | Compose env file |
 
@@ -119,7 +121,9 @@ it, the drill selects the newest `.dump` under `R2_BACKUP_PREFIX`.
 ## Systemd Installation Example
 
 The units assume the checkout is at `/opt/medusa` and run as the `medusa`
-service user with Docker access. Adjust paths and the user/group if needed.
+service user with Docker access. They invoke the scripts through `/usr/bin/bash`
+so execution does not depend on copied executable-bit metadata. Adjust paths
+and the user/group if needed.
 
 ```bash
 sudo install -d -m 0750 -o root -g medusa /etc/medusa
@@ -135,6 +139,14 @@ sudo install -m 0644 \
   infra/production/backup/systemd/medusa-postgres-restore-drill.timer \
   /etc/systemd/system/
 
+sudo chown root:medusa /opt/medusa/infra/production/.env
+sudo chmod 0640 /opt/medusa/infra/production/.env
+sudo -u medusa test -r /opt/medusa/infra/production/.env
+sudo -u medusa test -r /etc/medusa/postgres-backup.env
+sudo -u medusa test -x /usr/bin/bash
+sudo -u medusa test -r /opt/medusa/scripts/production-postgres-backup.sh
+sudo -u medusa test -r /opt/medusa/scripts/production-postgres-restore-drill.sh
+
 sudo systemctl daemon-reload
 sudo systemctl enable --now medusa-postgres-backup.timer
 # Optional: enable the quarterly restore drill after validating a manual run.
@@ -144,9 +156,10 @@ sudo systemctl list-timers --all 'medusa-postgres-*'
 
 The backup timer runs daily at 02:30 UTC with a randomized delay and
 `Persistent=true`. The optional restore-drill timer runs quarterly at 03:30
-UTC. Both write to the systemd journal. The production `.env` file must be
-readable by the service user because the backup script passes it to
-`docker compose --env-file`.
+UTC. Both write to the systemd journal. The backup service user must be able to
+read the production `.env` because the backup script passes it to
+`docker compose --env-file`. The restore drill does not read that Compose env,
+but it still needs `/etc/medusa/postgres-backup.env` and Docker access.
 
 ## Safe Tests
 

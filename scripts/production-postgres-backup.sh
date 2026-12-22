@@ -43,6 +43,11 @@ run_backup() {
   require_command docker
   require_command aws
 
+  local compose_project="${PRODUCTION_COMPOSE_PROJECT:-b2c-medusa-production}"
+  if [[ ! "$compose_project" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
+    fail "PRODUCTION_COMPOSE_PROJECT contains unsupported characters"
+  fi
+
   require_file "production Compose file" "$PRODUCTION_COMPOSE_FILE"
   require_file "production Compose env file" "$PRODUCTION_ENV_FILE"
   load_backup_r2_config
@@ -67,7 +72,8 @@ run_backup() {
   checksum_file="$work_dir/${dump_name}.sha256"
 
   log "Creating custom-format PostgreSQL dump from Compose service postgres..."
-  if ! docker compose -f "$PRODUCTION_COMPOSE_FILE" --env-file "$PRODUCTION_ENV_FILE" \
+  if ! docker compose --project-name "$compose_project" \
+    -f "$PRODUCTION_COMPOSE_FILE" --env-file "$PRODUCTION_ENV_FILE" \
     exec -T postgres sh -eu -c '
       : "${POSTGRES_DB:?POSTGRES_DB is not set in the postgres container}"
       : "${POSTGRES_USER:?POSTGRES_USER is not set in the postgres container}"

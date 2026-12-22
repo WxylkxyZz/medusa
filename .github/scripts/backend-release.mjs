@@ -5,7 +5,8 @@ import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const GHCR_REGISTRY = "ghcr.io";
-export const DEFAULT_BACKEND_IMAGE_NAME = "medusa-backend";
+export const DEFAULT_BACKEND_IMAGE_NAME = "medusa-backend-private";
+export const DEFAULT_STOREFRONT_IMAGE_NAME = "medusa-storefront-private";
 
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const SEQUENCE_RE = /^[1-9]\d*$/;
@@ -117,6 +118,17 @@ export function resolveImageRepository({ configuredImage = "", owner } = {}) {
   const normalizedOwner = String(owner ?? "").trim().toLowerCase();
   assert(normalizedOwner, "repository owner is required to resolve the default GHCR image");
   return validateImageRepository(`${GHCR_REGISTRY}/${normalizedOwner}/${DEFAULT_BACKEND_IMAGE_NAME}`);
+}
+
+export function resolveStorefrontImageRepository({ configuredImage = "", owner } = {}) {
+  const configured = String(configuredImage ?? "").trim();
+  if (configured) {
+    return validateImageRepository(configured);
+  }
+
+  const normalizedOwner = String(owner ?? "").trim().toLowerCase();
+  assert(normalizedOwner, "repository owner is required to resolve the default GHCR image");
+  return validateImageRepository(`${GHCR_REGISTRY}/${normalizedOwner}/${DEFAULT_STOREFRONT_IMAGE_NAME}`);
 }
 
 export function validateDefaultBranchRef({ ref, defaultBranch } = {}) {
@@ -278,6 +290,14 @@ function writeOutputs(outputs) {
   process.stdout.write(`${lines}\n`);
 }
 
+function runResolveStorefront() {
+  const result = resolveStorefrontImageRepository({
+    configuredImage: process.env.GHCR_STOREFRONT_IMAGE,
+    owner: process.env.GITHUB_REPOSITORY_OWNER,
+  });
+  writeOutputs({ image: result.image, registry: result.registry });
+}
+
 function runResolve() {
   const packageJson = readBackendPackage(process.env.BACKEND_PACKAGE_FILE || "apps/backend/package.json");
   const result = resolveCandidateRelease({
@@ -366,6 +386,10 @@ function main() {
   }
   if (command === "manifest") {
     runManifest();
+    return;
+  }
+  if (command === "resolve-storefront") {
+    runResolveStorefront();
     return;
   }
   throw new Error(`unknown command: ${command ?? "(missing)"}`);

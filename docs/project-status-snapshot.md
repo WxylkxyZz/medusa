@@ -1,24 +1,25 @@
 # 项目详细进度快照
 
-记录时间：2026-12-21（UTC）。本文件顶部记录当前源码基线；下方按日期保留的历史快照不代表最新状态，也不代表已发布状态。
+记录时间：2026-12-22（UTC）。当前源码基线为 `b4fa35b`。下方较早日期的记录保留历史验证语境，不代表最新状态或已发布状态。
 
-## 镜像发布、生产模板与 Admin 媒体上传（2026-12-21）
+## 镜像发布、生产模板与 Admin 媒体上传（2026-12-22）
 
-- **后端独立发布：** 新增 `release-backend.yml`（手动候选，不可覆盖 `<medusa版本>-<序号>`，校验 `@medusajs/*` 版本一致、输出 manifest/digest）、`promote-backend.yml`（验收后把同一 digest 推到 `latest`）、`publish-storefront.yml`（Storefront 独立发布）；移除旧的组合 `publish.yml`。私有 GHCR 与部署端只读拉取为运行配置，尚未在真实主机实拉验证。
+- **后端独立发布：** `release-backend.yml` 发布手动、不可覆盖候选，`promote-backend.yml` 只在验收后把同一 digest 推到 `latest`，`publish-storefront.yml` 独立发布。Instabox 使用的私有包为 `ghcr.io/wxylkxyzz/medusa-backend-private` 与 `ghcr.io/wxylkxyzz/medusa-storefront-private`，按 digest 拉取通过；原公开包仍保留，`latest` 未推进。
 - **生产模板：** `infra/production/compose.yaml` 包含 Postgres、Redis、一次性迁移、Backend Server/Worker、外部 Storefront 镜像和 Caddy 自动 HTTPS；只有 Caddy 对外端口、DB/Redis 内部网络、日志轮转、迁移门控和 HTTPS CORS；`validate-config.mjs` 校验必填环境与占位符；`.env.example` 记录环境变量；`docs/production-deployment.md` 记录 30 分钟上线、升级与回滚。
-- **镜像与站点数据边界：** 后端生产镜像默认删除 `bootstrap-local`、payment/shipping fixture 与相关测试；新增 `bootstrap:site` 从只读挂载的 `site-seed/index.cjs` 执行部署方初始化，已在生产镜像中验证可调用容器。部署模板和脚本已落库，真实主机/DNS/HTTPS 与首次部署计时待主机提供。
-- **备份与恢复：** `scripts/production-postgres-backup.sh` 以 custom format 导出、校验 PGDMP 头、生成 SHA-256 并上传到独立私有 R2 备份桶；`production-postgres-restore-drill.sh` 校验后在 `--network none` 的临时 PostgreSQL 中恢复并检查表数；systemd timer 示例与 `backup.env.example` 提供每日计划；mock 测试 **13/13** 通过。真实生产 R2 备份桶上传与恢复演练尚未执行（待主机/桶）。
-- **Admin 媒体上传：** `apps/backend/src/api/admin/uploads/route.ts` 覆盖核心上传路由，限制 JPEG/PNG/WebP 声明类型、扩展名与文件签名一致，单文件 5 MiB、每请求最多 4 张；Caddy 总请求上限默认 12MB。生产镜像隔离验收通过（未登录 401、合法 200、伪装 400、超量 400、超限 413、删除 200、静态资源 404）；真实 R2 本地全流程通过（上传→关联商品→Admin 回显→Storefront `/store`/详情页显示 `cdn.xelora.cc.cd` 图片→删除商品 404→删除对象后绕过 CDN 缓存 404），临时数据已清理。
-- **测试结果：** Backend **39**（6 suites）、Storefront **265**、真实本地 Playwright **6/6**；根 lint、typecheck、build、生产模板校验/渲染、备份脚本与发布脚本测试通过。
-- **仍未验证：** 真实主机部署、私有 GHCR 拉取、Caddy 自动 HTTPS、30 分钟上线计时、真实 R2 备份上传/恢复演练、非空站点迁移/回滚。Stripe/Elements、在线卡确认与 webhook、客户账户、搜索、最终品牌 UI 仍待后续。
+- **空库修复：** `b4fa35b` 修复 Region 创建返回空 countries 数组时误报 US 国家未关联的问题。新空库首次和重复 bootstrap 均确认 US Region、US 国家和 `pp_system_default` 关联各一条。Instabox 复验通过只读挂载注入本地修复脚本，当前已验收镜像尚未包含修复，新候选以 `b4fa35b` 或其后继提交构建。
+- **镜像与站点数据边界：** 后端发行镜像默认不含本地 fixtures。`bootstrap:site` 从只读挂载执行部署方 seed。Instabox 空库迁移成功。API `/health`、Admin `/app`、Storefront `/store` 经 Caddy 主机回环 HTTP 为 200，未验证公网 HTTPS。`api.nivo.cc.cd`、`assets.nivo.cc.cd` 未解析，DNS 未切换。
+- **备份与恢复：** Instabox 数据库备份上传至私有 `medusa-backup` 桶 `acceptance-20261222/` 前缀，通过校验后在无网络独立 PostgreSQL 恢复成功，检查到 151 张用户表。尚未核对代表性商品、订单及关联，也未完成 timer、生命周期和告警配置。
+- **Admin 媒体上传：** Instabox Admin 上传真实 R2、商品关联、Admin 回显与 Storefront SSR 图片 URL 通过；未登录 401、伪装文件 400。公开媒体域名和浏览器实际图片加载未验证。此前通过 `cdn.xelora.cc.cd` 的本地 R2 验收是另一项证据。
+- **测试结果：** 最近 Backend 离线测试 **42**、Storefront **265**；Playwright **6/6** 为此前结果。空库修复后 Backend lint/typecheck 与 diff 检查通过。
+- **剩余上线工作：** 发布包含国家校验的后端镜像并以它从全新空卷复验；配置 DNS 后验公网 HTTPS 与媒体域名；完成私有包匿名拒绝核对、每日备份/30 天生命周期/失败告警、恢复后商品订单核验、正式 seed/邮件、30 分钟首次上线计时与非空站点升级回滚。Stripe/Elements、在线卡 webhook、账户、搜索和最终品牌 UI 仍待后续。
 
 ## Manual Payment 与订单闭环（2026-12-21）
 
 - **后端：** Medusa 2.23 默认注册内置 Manual Provider `pp_system_default`；`bootstrap-local` 幂等保留已有 providers 并关联 US/USD Region，返回 `payment_provider_id`。Resend 模板修复 `BigNumber` 总额识别，订单确认邮件渲染订单号与总额；`RESEND_API_URL` 可经运行环境指向本地 Resend 兼容测试收件箱。
 - **Storefront：** Checkout 采集必需邮箱、地址和配送方式，动态加载当前 Region 的已启用支付方式；Manual 显示为 `Pay later / Bank transfer`。新增同源 `/api/checkout/orders`，从 HttpOnly cart cookie 创建/复用 payment collection、初始化 session、complete cart；成功后设置短期 HttpOnly `medusa_guest_order` 并清除 cart cookie，跳转 `/checkout/confirmation`。
 - **确认与幂等：** `/checkout/confirmation` 为动态/noindex/no-referrer，仅用 HttpOnly order cookie 读取公开订单投影，展示订单号、金额、配送方式和行项目；不暴露内部 order ID、邮箱、地址或 payment session。提交使用共享 Web Lock、ref/disabled/aria-busy 双门控，不自动重试；同一已完成 cart 的 complete 重试返回同一订单。
-- **真实本地验收：** 6 项 Playwright 全部通过（含新增 Manual Payment 下单）；Admin API capture 后 `payment_status: captured`，fulfillment 后 `fulfillment_status: fulfilled`；库存与预留按 Medusa 默认流程变化；Resend 测试收件箱捕获订单确认和发货邮件；重复 complete 不新增订单或 `order.placed` 通知；库存竞争失败返回安全 409 且不建单。离线测试为 Backend 39 + Storefront 265。
-- **仍未实现：** Stripe/Elements、在线卡确认与 webhook、客户账户、搜索、最终品牌 UI、真实主机 deploy 验收与真实生产 R2 备份恢复演练、生产依赖审计处置。
+- **真实本地验收：** 6 项 Playwright 全部通过（含新增 Manual Payment 下单）；Admin API capture 后 `payment_status: captured`，fulfillment 后 `fulfillment_status: fulfilled`；库存与预留按 Medusa 默认流程变化；Resend 测试收件箱捕获订单确认和发货邮件；重复 complete 不新增订单或 `order.placed` 通知；库存竞争失败返回安全 409 且不建单。离线测试为 Backend 42 + Storefront 265。
+- **仍未实现或待正式上线：** Stripe/Elements、在线卡确认与 webhook、客户账户、搜索、最终品牌 UI、公网 HTTPS 与正式媒体域名验收、恢复数据核对、备份 timer/告警、30 分钟首次上线计时、非空站点升级回滚和生产依赖审计处置。Instabox 私有镜像、回环 Caddy、R2 上传和备份隔离恢复结果见本文顶部当前状态。
 
 ## Storefront Architecture Freeze V1
 

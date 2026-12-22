@@ -2,6 +2,14 @@
 
 当前本地验证基线使用 Node.js `24.21.0`、npm `11.19.0` 和 Medusa `2.23.0`。所有命令从仓库根目录执行。
 
+## 当前生产验收状态（2026-12-22）
+
+- 当前基线为 `b4fa35b`。该提交修复了空库 bootstrap 对 US Region 国家关联的误判，全新空库首次及重复初始化已通过本地和 Instabox 隔离复验。Instabox 使用只读挂载注入修复脚本，当前发布镜像尚未包含该修改。
+- Instabox 已按 digest 拉取私有 `medusa-backend-private` 与 `medusa-storefront-private`。空库迁移及 API `/health`、Admin `/app`、Storefront `/store` 的 Caddy 主机回环 HTTP 检查通过。回环 HTTP 不代表公网 HTTPS 验收。
+- Admin 图片上传至真实 R2、商品关联、Admin 回显和 Storefront SSR 图片 URL 已验证。`api.nivo.cc.cd` 与 `assets.nivo.cc.cd` 未解析，DNS 未切换，公网 HTTPS、正式媒体域名及浏览器加载未验收。
+- 真实数据库备份已上传私有 `medusa-backup` 桶并在无网络独立 PostgreSQL 恢复成功，检查到 151 张用户表。恢复后的商品、订单及关联尚未逐项核对。定时任务、30 天生命周期和失败/超 24 小时告警尚未完成。
+- 正式上线剩余工作和数据库回滚条件见 [`docs/production-deployment.md`](production-deployment.md)。下文日期较早的运行记录是历史记录，不能覆盖本段当前状态。
+
 ## Quality checks
 
 ```bash
@@ -51,7 +59,7 @@ npm run local:acceptance -- stop
 - 复核报告记录完整根 `npm run build` 在占位公开配置、不可达 Backend 下通过，包含 Backend、Admin 和 Storefront；未观察到 Backend 构建失败。运行报告另记录 fresh Storefront production build 通过。`/store`、`/store/[handle]`、`/cart`、`/checkout`、`/api/cart`、`/api/checkout`、`/robots.txt`、`/sitemap.xml` 动态执行，构建不依赖真实 Backend。编译检查确认服务端运行时读取保留；运行报告检查响应及客户端 JS 未见测试的 key/Backend 配置标记，不构成穷尽安全证明。
 - 前序 Checkout 抽取 204 项报告的输出包含既有 Node module-type 警告、Backend 构建 fake Redis 与 Jest force-exit 提示；这是历史警告记录，不推断最新报告的警告情况。通过测试不等于没有运行时风险。
 
-Backend 已包含 Resend Provider、订单确认/发货/密码重置模板和订阅器；本地 Store/Region/Sales Channel/Publishable API Key/测试商品/Manual Payment Region 关联 bootstrap 已验证。R2 通用文件能力已完成真实 smoke test；Admin HTTP multipart 认证上传已通过生产镜像隔离校验与真实 R2 的商品图上传/展示/删除全流程验证，并限制类型、签名、单文件大小与每请求数量。Checkout 已实现地址/邮箱、真实 shipping option、动态支付方式、payment collection/session、complete cart 与订单确认页；真实本地 Playwright **6/6** 已验证 Manual Payment 下单、Admin capture/fulfillment、库存扣减和 Resend 测试收件箱邮件。生产 Compose/Caddy/发布/备份模板与脚本见 `docs/production-deployment.md`，真实主机部署与生产备份恢复演练仍待主机提供。Stripe 在线卡支付仍暂缓。
+Backend 已包含 Resend Provider、订单确认/发货/密码重置模板和订阅器；本地 bootstrap 与 Manual Payment 订单闭环已验证。Admin multipart 商品图上传和真实 R2 流程已在 Instabox 隔离环境复验。生产 Compose/Caddy 已完成回环访问检查，真实备份已上传私有 R2 并在隔离 PostgreSQL 恢复。公网 DNS/HTTPS、正式媒体域名、30 分钟首次上线计时、恢复数据核对、定时备份告警和非空升级/回滚仍待完成。Stripe 在线卡支付仍暂缓。
 
 ## 本地 Resend 测试收件箱
 
@@ -378,7 +386,7 @@ Compose 会先运行一次性 `migrate` 服务，成功后才启动 Backend Serv
 
 ### 离线测试与构建证据
 
-根 lint、typecheck、`npm test`、`npm run compose:config` 和占位公开配置下的完整 build 通过；离线门槛为 Backend **39**（6 suites，含 Admin 图片类型/大小/数量校验）与 Storefront **265**。测试覆盖地址/邮箱严格校验、Region/country 边界、shipping option 投影与归属、payment provider 动态白名单、payment collection/session 严格投影、complete union、同 cart 重试、库存不足、确认页隐私投影/404/noindex、Web Locks、不自动重试及 Medusa 2.23 validator 合约。生产模板/发布/备份脚本的离线验证见 `docs/production-deployment.md`。
+根 lint、typecheck、`npm test`、`npm run compose:config` 和占位公开配置下的完整 build 通过；离线门槛为 Backend **42**（7 suites，含 Admin 图片类型/大小/数量和 Region 回读校验）与 Storefront **265**。测试覆盖地址/邮箱严格校验、Region/country 边界、shipping option 投影与归属、payment provider 动态白名单、payment collection/session 严格投影、complete union、同 cart 重试、库存不足、确认页隐私投影/404/noindex、Web Locks、不自动重试及 Medusa 2.23 validator 合约。生产模板/发布/备份脚本的离线验证见 `docs/production-deployment.md`。
 
 ### 真实本地闭环验收（2026-12-21）
 
@@ -402,7 +410,7 @@ Compose 会先运行一次性 `migrate` 服务，成功后才启动 Backend Serv
 - **商品结构化数据：** 详情页输出产品 JSON-LD，价格/币种来自真实 Region 变体价格，availability 映射 `InStock`/`OutOfStock`/`BackOrder`；无价格时不生成 offer。Open Graph 的 `product:price:amount`、`product:price:currency`、`product:availability` 通过 `metadata.other` 输出（inline `<meta property>` 会被 Next.js 丢弃，本轮已修正并加回归测试）。缺失商品或区域保持 noindex。
 - **政策页面：** `/shipping` 读取 Region metadata 的 allowlist 键（`shipping_rate`、`shipping_service`、`transit_days_min`/`max`、`tax_inclusive` 等），只做安全投影。无 shipping metadata 的 USD 本地政策使用已批准值：**USD 5.00 flat、standard service、5-7 days、tax not included**；其它币种或无效 metadata 显示 **not published**。`/returns` 只有存在有效 `return_window_days` 时才发布，否则显示 **not published**，不猜测退货期限/费用。
 - **本轮真实本地 HTTP 观察：** `/robots.txt`、`/sitemap.xml`（含 `http://127.0.0.1:8000/store/test-product`）、`/shipping`、`/returns`、`/store`、`/store/test-product` 均 HTTP 200；商品 JSON-LD 价格 `10.00`、币种 `USD`、`InStock` 有效。未做浏览器视觉/hydration/Console 验证。
-- **当前 Storefront 证据：** 离线测试 Storefront **265**、Backend **39**，真实本地 Playwright **6/6**，lint、typecheck 与 production build 通过；历史 HTTP 观察保留，当前本地服务状态以 `npm run local:acceptance -- status` 为准。
+- **当前 Storefront 证据：** 离线测试 Storefront **265**、Backend **42**，真实本地 Playwright **6/6**，lint、typecheck 与 production build 通过；历史 HTTP 观察保留，当前本地服务状态以 `npm run local:acceptance -- status` 为准。
 
 ## 商品列表/详情：功能与实际验证
 
@@ -491,11 +499,11 @@ Controller/Adapter、路由与安全边界未变：真实目录获取、动态�
 - 首次基线已提交并推送到 `origin`/`main`（提交 `da134d4`，71 个文件）。源码版本管理与正式发布准备度分开判断，不必等全部业务功能或最终 UI。
 - CI 管线经 PR #1 合入 `main`（合并提交 `1d7cf47`）：PR 首次 Quality 运行 1m40s 通过，`main` push 的 Quality 与 Publish images 也都成功。
 - CI 已建立：`.github/workflows/quality.yml` 在 PR、`main` push 和可复用调用时执行 `npm ci`、Compose 配置校验、lint、typecheck、`npm test` 和完整构建，只使用公开占位构建变量，不读取真实凭据。
-- 镜像发布已建立：`.github/workflows/publish.yml` 先用 `quality` 复用工作流做门禁，通过后以提交 SHA 和 `main` 标签推送 `ghcr.io/<owner>/medusa-backend`（Server 与 Worker 同镜像）和 `ghcr.io/<owner>/medusa-storefront` 到 GHCR，使用 `GITHUB_TOKEN` 和 `packages: write`，并带 Buildx 缓存与 OCI source/revision 标签。首次发布已成功：两个镜像各有 `main` 与 `sha-1d7cf47…` 标签，Backend 摘要 `sha256:3790337…`、Storefront 摘要 `sha256:fd90c15…`；PR 分支推送本身不触发运行，需 PR 事件或 `main` push。
+- **历史发布记录：** 旧的 `.github/workflows/publish.yml` 与 SHA/main 标签流程已由独立 backend candidate、latest promotion 和 Storefront workflow 取代。当前包名、私有状态及 Instabox digest 验收见文档顶部和 `docs/production-deployment.md`；历史 SHA 标签和摘要仅保留为当时证据。
 - 已补 `read:packages` 权限，并用该权限从 GHCR 拉取这两个 SHA 标签镜像做真实启动验证：Backend 镜像从空库迁移成功、`/health` 与 Admin 返回 200；Storefront 镜像 `/store`、`/cart` 返回 200 且以非 root `node` 用户运行。验证用的临时容器、网络、镜像已清理，本地 `docker logout ghcr.io` 已执行，未推送新镜像。
 - Storefront Dockerfile 现为多阶段：Compose 使用 `development` target 保持 `next dev`，GHCR 使用 `production` target 运行 `next start`。生产阶段以非 root `node` 用户运行，构建不需要真实环境变量。
 - 本地已用清洁 Git 上下文实际构建并启动过两个镜像：Storefront 生产镜像 `/store`、`/cart` 返回 200，Backend 不可达时显示安全提示；Backend 镜像从空库迁移成功、`/health` 与 Admin 均返回 200。测试容器、网络和临时镜像已清理，未推送任何镜像。
-- staging/production 仍需 Caddy、独立环境注入、备份恢复验证，以及“单独迁移 → 管理员 bootstrap → Server/Worker 启动 → 健康检查”的顺序。不能把本地 Compose 当作生产部署。
+- 历史记录时，staging/production 仍需 Caddy、独立环境注入和备份恢复验证。当前 Instabox 隔离验收已覆盖 Caddy 回环 HTTP、私有镜像拉取和数据库备份恢复，公网及后续待办见本文件顶部和 `docs/production-deployment.md`。本地 Compose 仍不代表生产部署。
 
 ### Cart 官方 DTC 临时视觉适配（2026-12-01，已验证）
 

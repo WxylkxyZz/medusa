@@ -425,7 +425,7 @@ test_backup_success() {
 
   assert_eq "0" "$status" "backup exit status"
   assert_file_contains "$dir/out" "Backup uploaded: s3://medusa-postgres-backups/postgres/medusa-postgres-"
-  assert_file_contains "$dir/mock.log" "docker compose -f $dir/compose.yaml --env-file $dir/.env exec -T postgres sh -eu -c"
+  assert_file_contains "$dir/mock.log" "docker compose --project-name b2c-medusa-production -f $dir/compose.yaml --env-file $dir/.env exec -T postgres sh -eu -c"
   assert_file_contains "$dir/mock.log" "--format=custom"
   assert_file_contains "$dir/mock.log" "--lock-wait-timeout=60s"
   assert_file_contains "$dir/mock.log" "aws --endpoint-url https://r2.test.invalid --region auto s3 cp"
@@ -434,6 +434,33 @@ test_backup_success() {
   assert_file_not_contains "$dir/mock.log" "backup-secret-value"
   assert_file_not_contains "$dir/out" "backup-secret-value"
   assert_one_dump_uploaded "$dir"
+  assert_temp_clean "$dir"
+}
+
+test_backup_custom_compose_project() {
+  local dir
+  dir="$(new_case backup-custom-compose-project)"
+  make_compose_files "$dir"
+
+  local status=0
+  run_backup "$dir" PRODUCTION_COMPOSE_PROJECT=medusa-site-a >"$dir/out" 2>&1 || status=$?
+
+  assert_eq "0" "$status" "backup exit status"
+  assert_file_contains "$dir/mock.log" "docker compose --project-name medusa-site-a -f $dir/compose.yaml"
+  assert_temp_clean "$dir"
+}
+
+test_backup_rejects_invalid_compose_project() {
+  local dir
+  dir="$(new_case backup-invalid-compose-project)"
+  make_compose_files "$dir"
+
+  local status=0
+  run_backup "$dir" PRODUCTION_COMPOSE_PROJECT="bad project" >"$dir/out" 2>&1 || status=$?
+
+  assert_nonzero "$status" "backup exit status"
+  assert_file_contains "$dir/out" "PRODUCTION_COMPOSE_PROJECT contains unsupported characters"
+  assert_file_not_contains "$dir/mock.log" "docker "
   assert_temp_clean "$dir"
 }
 
@@ -648,6 +675,8 @@ run_case() {
 }
 
 run_case backup-success test_backup_success
+run_case backup-custom-compose-project test_backup_custom_compose_project
+run_case backup-invalid-compose-project test_backup_rejects_invalid_compose_project
 run_case backup-pg-dump-failure test_backup_pg_dump_failure
 run_case backup-upload-failure test_backup_upload_failure
 run_case config-reused-bucket test_config_rejects_reused_bucket

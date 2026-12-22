@@ -13,6 +13,7 @@ import {
   resolveCandidateRelease,
   resolveImageRepository,
   resolvePromotion,
+  resolveStorefrontImageRepository,
   validateAcceptanceReference,
   validateDefaultBranchRef,
   validateSequence,
@@ -71,13 +72,13 @@ test("extracts the exact Medusa version and requires aligned @medusajs packages"
 test("resolves an immutable Medusa-version-seq candidate and default private GHCR path", () => {
   const release = resolveCandidateRelease(candidateArgs);
   assert.deepEqual(release, {
-    image: "ghcr.io/wxylkxyzz/medusa-backend",
+    image: "ghcr.io/wxylkxyzz/medusa-backend-private",
     registry: "ghcr.io",
     medusaVersion: "2.23.0",
     sequence: "1",
     candidateTag: "2.23.0-1",
     sha: SHA,
-    candidateRef: "ghcr.io/wxylkxyzz/medusa-backend:2.23.0-1",
+    candidateRef: "ghcr.io/wxylkxyzz/medusa-backend-private:2.23.0-1",
   });
 });
 
@@ -105,6 +106,28 @@ test("allows an explicit GHCR backend image override and rejects unsafe values",
   assert.throws(
     () => resolveImageRepository({ configuredImage: "ghcr.io/medusa-backend", owner: "x" }),
     /ghcr\.io\/<owner>\/<name>/,
+  );
+});
+
+test("resolves private storefront default and validates the repository variable override", () => {
+  assert.equal(
+    resolveStorefrontImageRepository({ owner: "WxylkxyZz" }).image,
+    "ghcr.io/wxylkxyzz/medusa-storefront-private",
+  );
+  assert.equal(
+    resolveStorefrontImageRepository({
+      configuredImage: "ghcr.io/acme/storefront-private",
+      owner: "ignored",
+    }).image,
+    "ghcr.io/acme/storefront-private",
+  );
+  assert.throws(
+    () => resolveStorefrontImageRepository({ configuredImage: "ghcr.io/Acme/storefront", owner: "x" }),
+    /must be lowercase/,
+  );
+  assert.throws(
+    () => resolveStorefrontImageRepository({ configuredImage: "ghcr.io/acme/storefront:main", owner: "x" }),
+    /must not include a tag/,
   );
 });
 
@@ -142,9 +165,9 @@ test("requires the default branch for candidate and promotion workflows", () => 
 
 test("promotion requires explicit confirmation, acceptance evidence, and an exact digest", () => {
   const promotion = resolvePromotion(promotionArgs);
-  assert.equal(promotion.promotionRef, "ghcr.io/wxylkxyzz/medusa-backend:latest");
-  assert.equal(promotion.candidateRef, "ghcr.io/wxylkxyzz/medusa-backend:2.23.0-1");
-  assert.equal(promotion.digestRef, `ghcr.io/wxylkxyzz/medusa-backend@${DIGEST}`);
+  assert.equal(promotion.promotionRef, "ghcr.io/wxylkxyzz/medusa-backend-private:latest");
+  assert.equal(promotion.candidateRef, "ghcr.io/wxylkxyzz/medusa-backend-private:2.23.0-1");
+  assert.equal(promotion.digestRef, `ghcr.io/wxylkxyzz/medusa-backend-private@${DIGEST}`);
   assert.equal(promotion.acceptanceReference, promotionArgs.acceptanceReference);
 
   assert.throws(
@@ -182,7 +205,7 @@ test("acceptance evidence rejects blank and placeholder references", () => {
 
 test("candidate manifest binds candidate tag, source SHA, and image digest", () => {
   const manifest = buildCandidateManifest({
-    image: "ghcr.io/wxylkxyzz/medusa-backend",
+    image: "ghcr.io/wxylkxyzz/medusa-backend-private",
     candidateTag: "2.23.0-1",
     digest: DIGEST,
     medusaVersion: "2.23.0",
@@ -196,8 +219,8 @@ test("candidate manifest binds candidate tag, source SHA, and image digest", () 
   });
 
   assert.equal(manifest.schemaVersion, 1);
-  assert.equal(manifest.candidateRef, "ghcr.io/wxylkxyzz/medusa-backend:2.23.0-1");
-  assert.equal(manifest.digestRef, `ghcr.io/wxylkxyzz/medusa-backend@${DIGEST}`);
+  assert.equal(manifest.candidateRef, "ghcr.io/wxylkxyzz/medusa-backend-private:2.23.0-1");
+  assert.equal(manifest.digestRef, `ghcr.io/wxylkxyzz/medusa-backend-private@${DIGEST}`);
   assert.equal(manifest.sha, SHA);
   assert.equal(manifest.sequence, 1);
   assert.equal(manifest.workflowRun, "https://github.com/WxylkxyZz/medusa/actions/runs/123");
@@ -206,7 +229,7 @@ test("candidate manifest binds candidate tag, source SHA, and image digest", () 
   assert.throws(
     () =>
       buildCandidateManifest({
-        image: "ghcr.io/wxylkxyzz/medusa-backend",
+        image: "ghcr.io/wxylkxyzz/medusa-backend-private",
         candidateTag: "2.23.0-2",
         digest: DIGEST,
         medusaVersion: "2.23.0",
@@ -253,4 +276,39 @@ test("CLI resolves candidate metadata from environment and writes GitHub outputs
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+test("CLI resolves storefront repository variable and defaults to private package", () => {
+  const scriptPath = resolve(repoRoot, ".github/scripts/backend-release.mjs");
+  const run = (configuredImage) =>
+    execFileSync(process.execPath, [scriptPath, "resolve-storefront"], {
+      cwd: repoRoot,
+      env: {
+        ...process.env,
+        GITHUB_REPOSITORY_OWNER: "WxylkxyZz",
+        GHCR_STOREFRONT_IMAGE: configuredImage,
+      },
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+
+  assert.match(run(""), /^image=ghcr\.io\/wxylkxyzz\/medusa-storefront-private$/m);
+  assert.match(run("ghcr.io/acme/custom-storefront"), /^image=ghcr\.io\/acme\/custom-storefront$/m);
+});
+
+test("workflows use repository image variables and keep backend latest promotion manual", () => {
+  const releaseWorkflow = readFileSync(resolve(repoRoot, ".github/workflows/release-backend.yml"), "utf8");
+  const promotionWorkflow = readFileSync(resolve(repoRoot, ".github/workflows/promote-backend.yml"), "utf8");
+  const storefrontWorkflow = readFileSync(resolve(repoRoot, ".github/workflows/publish-storefront.yml"), "utf8");
+
+  assert.match(releaseWorkflow, /GHCR_BACKEND_IMAGE:\s*\$\{\{\s*vars\.GHCR_BACKEND_IMAGE\s*\}\}/);
+  assert.match(promotionWorkflow, /GHCR_BACKEND_IMAGE:\s*\$\{\{\s*vars\.GHCR_BACKEND_IMAGE\s*\}\}/);
+  assert.match(storefrontWorkflow, /GHCR_STOREFRONT_IMAGE:\s*\$\{\{\s*vars\.GHCR_STOREFRONT_IMAGE\s*\}\}/);
+  assert.match(releaseWorkflow, /docker buildx imagetools inspect "\$ref"/);
+  assert.match(releaseWorkflow, /resolved_digest.*EXPECTED_DIGEST/s);
+  assert.doesNotMatch(releaseWorkflow, /:latest/);
+  assert.match(promotionWorkflow, /docker buildx imagetools create/);
+  assert.match(promotionWorkflow, /--tag "\$\{IMAGE\}:latest"/);
+  assert.match(promotionWorkflow, /resolved_digest.*CANDIDATE_DIGEST/s);
+  assert.match(storefrontWorkflow, /:sha-\$\{\{\s*github\.sha\s*\}\}/);
 });
