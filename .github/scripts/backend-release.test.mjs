@@ -279,21 +279,30 @@ test("CLI resolves candidate metadata from environment and writes GitHub outputs
 });
 
 test("CLI resolves storefront repository variable and defaults to private package", () => {
+  const tempDir = mkdtempSync(join(tmpdir(), "storefront-release-"));
   const scriptPath = resolve(repoRoot, ".github/scripts/backend-release.mjs");
-  const run = (configuredImage) =>
-    execFileSync(process.execPath, [scriptPath, "resolve-storefront"], {
-      cwd: repoRoot,
-      env: {
-        ...process.env,
-        GITHUB_REPOSITORY_OWNER: "WxylkxyZz",
-        GHCR_STOREFRONT_IMAGE: configuredImage,
-      },
-      encoding: "utf8",
-      stdio: "pipe",
-    });
 
-  assert.match(run(""), /^image=ghcr\.io\/wxylkxyzz\/medusa-storefront-private$/m);
-  assert.match(run("ghcr.io/acme/custom-storefront"), /^image=ghcr\.io\/acme\/custom-storefront$/m);
+  try {
+    const run = (configuredImage) => {
+      const outputPath = join(tempDir, "github-output");
+      execFileSync(process.execPath, [scriptPath, "resolve-storefront"], {
+        cwd: repoRoot,
+        env: {
+          ...process.env,
+          GITHUB_OUTPUT: outputPath,
+          GITHUB_REPOSITORY_OWNER: "WxylkxyZz",
+          GHCR_STOREFRONT_IMAGE: configuredImage,
+        },
+        stdio: "pipe",
+      });
+      return readFileSync(outputPath, "utf8");
+    };
+
+    assert.match(run(""), /^image=ghcr\.io\/wxylkxyzz\/medusa-storefront-private$/m);
+    assert.match(run("ghcr.io/acme/custom-storefront"), /^image=ghcr\.io\/acme\/custom-storefront$/m);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 });
 
 test("workflows use repository image variables and keep backend latest promotion manual", () => {
