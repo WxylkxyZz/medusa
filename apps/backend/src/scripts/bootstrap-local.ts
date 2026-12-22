@@ -119,6 +119,43 @@ export function hasSalesChannelFulfillmentSet(
   return fulfillmentSets.some((item) => asString(item.id) === fulfillmentSetId)
 }
 
+export async function loadVerifiedUnitedStatesRegion(
+  container: MedusaContainer,
+  regionId: string
+): Promise<Entity> {
+  const region = (
+    await listEntities(container, "region", [
+      "id",
+      "currency_code",
+      "countries.*",
+      "payment_providers.id",
+    ])
+  ).find((item) => asString(item.id) === regionId)
+
+  if (asString(region?.currency_code)?.toLowerCase() !== "usd") {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "The existing United States region is not configured for USD"
+    )
+  }
+  const regionCountries = Array.isArray(region?.countries)
+    ? region.countries
+        .map(asEntity)
+        .filter((country): country is Entity => !!country)
+    : []
+  if (
+    !regionCountries.some(
+      (country) => asString(country.iso_2)?.toLowerCase() === "us"
+    )
+  ) {
+    throw new MedusaError(
+      MedusaError.Types.INVALID_DATA,
+      "The United States region is not configured for country us"
+    )
+  }
+  return region!
+}
+
 async function runBootstrap({ container }: { container: MedusaContainer }) {
   const adminEmail = process.env.LOCAL_ADMIN_EMAIL || "admin@local.test"
   const publishableKeyPath =
@@ -153,38 +190,7 @@ async function runBootstrap({ container }: { container: MedusaContainer }) {
     region = asEntity(result[0])
   }
   const regionId = requiredId(region, "United States region")
-  if (!Array.isArray(region?.countries)) {
-    region = (
-      await listEntities(container, "region", [
-        "id",
-        "currency_code",
-        "countries.*",
-        "payment_providers.id",
-      ])
-    ).find((item) => asString(item.id) === regionId)
-  }
-
-  if (asString(region?.currency_code)?.toLowerCase() !== "usd") {
-    throw new MedusaError(
-      MedusaError.Types.INVALID_DATA,
-      "The existing United States region is not configured for USD"
-    )
-  }
-  const regionCountries = Array.isArray(region?.countries)
-    ? region.countries
-        .map(asEntity)
-        .filter((country): country is Entity => !!country)
-    : []
-  if (
-    !regionCountries.some(
-      (country) => asString(country.iso_2)?.toLowerCase() === "us"
-    )
-  ) {
-    throw new MedusaError(
-      MedusaError.Types.INVALID_DATA,
-      "The United States region is not configured for country us"
-    )
-  }
+  await loadVerifiedUnitedStatesRegion(container, regionId)
 
   const paymentProviderId = LOCAL_PAYMENT_FIXTURE.providerId
   const loadRegionWithPaymentProviders = async (): Promise<Entity | undefined> =>
