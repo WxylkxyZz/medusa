@@ -1,6 +1,6 @@
 # 生产部署：首站 Nivo
 
-这是一套单机 Compose 模板，不是高可用方案。首站规划为 `nivo.cc.cd`（Storefront）、`api.nivo.cc.cd`（Medusa API 与 `/app` Admin）和 `assets.nivo.cc.cd`（R2 商品媒体）。这些是待验收的目标地址，不表示 DNS、证书或线上服务已经切换。Stripe、客户账户和搜索不属于本轮。
+这是一套单机 Compose 部署，不是高可用方案。首站域名为 `nivo.cc.cd`（Storefront）、`api.nivo.cc.cd`（Medusa API 与 `/app` Admin）和 `assets.nivo.cc.cd`（R2 商品媒体）。截至 2026-12-25 晚 Emily 报告基础页面/health 已返回 200；本轮没有远程复核，也不代表正式营业或所有公网链路已验收。Stripe、客户账户和搜索不属于本轮。
 
 ## 上线前置条件
 
@@ -110,6 +110,8 @@ systemd 备份服务以 `medusa` 用户运行；应用 env 和独立备份 env �
 
 ## 首站验收记录
 
+截至 2026-12-25 晚的 Emily 报告状态：or-osaka 单机基础部署完成、Admin 已创建、US/USD Region（国家 `us`）与 Manual `pp_system_default` 已初始化、publishable key 已写入 VPS env，Storefront/Backend/Postgres/Redis 报告为 healthy，`nivo.cc.cd`、API health 和 Admin 报告 HTTP 200。此状态为**试运行/验收阶段**，不是正式上线营业；本轮未连接主机独立复核。真实订单链、媒体、邮件、自动备份/恢复和资源容量仍按下表及下方待办验收。
+
 | 项目 | 通过条件 |
 | --- | --- |
 | 初次部署 | 干净环境从私有 GHCR 拉取指定 digest，配置空卷，记录 HTTPS 店面、Admin、目录就绪时间 |
@@ -121,9 +123,11 @@ systemd 备份服务以 `medusa` 用户运行；应用 env 和独立备份 env �
 
 商品图片 multipart 接口只接受 JPEG、PNG、WebP；声明类型、扩展名和文件签名必须一致。每文件 5 MiB、每请求最多 4 张，并受 Caddy 总请求上限约束，大批量分次上传。这是商品图入口的防护，不等同于完整图像解码或其他入口（例如预签名直传）的媒体策略。
 
-## 当前验收状态与剩余工作
+## Instabox 历史隔离验收记录（2026-12-22）
 
-已在 Instabox 隔离部署验收：
+以下仅是旧演练机 Instabox 的历史证据，不代表 2026-12-25 的 or-osaka 当前状态；如有冲突，以新的当前状态记录和后续实际验收记录为准。
+
+当时在 Instabox 隔离部署验收：
 
 - 私有 GHCR 包 `ghcr.io/wxylkxyzz/medusa-backend-private` 与 `ghcr.io/wxylkxyzz/medusa-storefront-private` 按 digest 拉取成功。原公开包保留，候选 `latest` 未推进。
 - 空库迁移成功，API `/health`、Admin `/app`、Storefront `/store` 经 Caddy 主机回环 HTTP 返回 200。此项不证明公网 HTTPS、公开 Admin 或域名可访问。
@@ -132,7 +136,7 @@ systemd 备份服务以 `medusa` 用户运行；应用 env 和独立备份 env �
 - `b4fa35b` 修复了空库 bootstrap 对 US Region 国家关联的误判。全新空库首次及重复初始化都通过；Instabox 验收使用只读挂载注入此修复，已验收镜像并未包含该脚本。新候选需以 `b4fa35b` 或其后继提交构建。
 - 离线质量结果已更新为 Backend **42**、Storefront **265**；Playwright **6/6** 为此前通过记录。最近空库修复的 Backend lint/typecheck 与 `git diff --check` 通过。
 
-### 剩余工作
+### 当时的剩余工作（历史记录）
 
 - 将 `b4fa35b` 国家校验逻辑纳入正式通用 bootstrap/部署 seed，发布新后端候选，并用该镜像在全新空卷完成首次和重复初始化。
 - `api.nivo.cc.cd` 和 `assets.nivo.cc.cd` 仍未解析。DNS 记录就绪后验证 Caddy 自动 HTTPS、Admin 登录、Storefront、R2 自定义媒体域名和浏览器真实图片加载。DNS 切换前不宣称公网 HTTPS 或正式域名验收通过。
