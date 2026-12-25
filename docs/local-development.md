@@ -7,7 +7,7 @@
 - 当前基线为 `b4fa35b`。该提交修复了空库 bootstrap 对 US Region 国家关联的误判，全新空库首次及重复初始化已通过本地和 Instabox 隔离复验。Instabox 使用只读挂载注入修复脚本，当前发布镜像尚未包含该修改。
 - Instabox 已按 digest 拉取私有 `medusa-backend-private` 与 `medusa-storefront-private`。空库迁移及 API `/health`、Admin `/app`、Storefront `/store` 的 Caddy 主机回环 HTTP 检查通过。回环 HTTP 不代表公网 HTTPS 验收。
 - Admin 图片上传至真实 R2、商品关联、Admin 回显和 Storefront SSR 图片 URL 已验证。`api.nivo.cc.cd` 与 `assets.nivo.cc.cd` 未解析，DNS 未切换，公网 HTTPS、正式媒体域名及浏览器加载未验收。
-- 真实数据库备份已上传私有 `medusa-backup` 桶并在无网络独立 PostgreSQL 恢复成功，检查到 151 张用户表。恢复后的商品、订单及关联尚未逐项核对。定时任务、30 天生命周期和失败/超 24 小时告警尚未完成。
+- 真实数据库备份已上传私有 `medusa-store` 桶并在无网络独立 PostgreSQL 恢复成功，检查到 151 张用户表。恢复后的商品、订单及关联尚未逐项核对。定时任务、30 天生命周期和失败/超 24 小时告警尚未完成。
 - 正式上线剩余工作和数据库回滚条件见 [`docs/production-deployment.md`](production-deployment.md)。下文日期较早的运行记录是历史记录，不能覆盖本段当前状态。
 
 ## Quality checks

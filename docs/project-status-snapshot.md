@@ -8,7 +8,7 @@
 - **生产模板：** `infra/production/compose.yaml` 包含 Postgres、Redis、一次性迁移、Backend Server/Worker、外部 Storefront 镜像和 Caddy 自动 HTTPS；只有 Caddy 对外端口、DB/Redis 内部网络、日志轮转、迁移门控和 HTTPS CORS；`validate-config.mjs` 校验必填环境与占位符；`.env.example` 记录环境变量；`docs/production-deployment.md` 记录 30 分钟上线、升级与回滚。
 - **空库修复：** `b4fa35b` 修复 Region 创建返回空 countries 数组时误报 US 国家未关联的问题。新空库首次和重复 bootstrap 均确认 US Region、US 国家和 `pp_system_default` 关联各一条。Instabox 复验通过只读挂载注入本地修复脚本，当前已验收镜像尚未包含修复，新候选以 `b4fa35b` 或其后继提交构建。
 - **镜像与站点数据边界：** 后端发行镜像默认不含本地 fixtures。`bootstrap:site` 从只读挂载执行部署方 seed。Instabox 空库迁移成功。API `/health`、Admin `/app`、Storefront `/store` 经 Caddy 主机回环 HTTP 为 200，未验证公网 HTTPS。`api.nivo.cc.cd`、`assets.nivo.cc.cd` 未解析，DNS 未切换。
-- **备份与恢复：** Instabox 数据库备份上传至私有 `medusa-backup` 桶 `acceptance-20261222/` 前缀，通过校验后在无网络独立 PostgreSQL 恢复成功，检查到 151 张用户表。尚未核对代表性商品、订单及关联，也未完成 timer、生命周期和告警配置。
+- **备份与恢复：** Instabox 数据库备份上传至私有 `medusa-store` 桶 `acceptance-20261222/` 前缀，通过校验后在无网络独立 PostgreSQL 恢复成功，检查到 151 张用户表。尚未核对代表性商品、订单及关联，也未完成 timer、生命周期和告警配置。
 - **Admin 媒体上传：** Instabox Admin 上传真实 R2、商品关联、Admin 回显与 Storefront SSR 图片 URL 通过；未登录 401、伪装文件 400。公开媒体域名和浏览器实际图片加载未验证。此前通过 `cdn.xelora.cc.cd` 的本地 R2 验收是另一项证据。
 - **测试结果：** 最近 Backend 离线测试 **42**、Storefront **265**；Playwright **6/6** 为此前结果。空库修复后 Backend lint/typecheck 与 diff 检查通过。
 - **剩余上线工作：** 发布包含国家校验的后端镜像并以它从全新空卷复验；配置 DNS 后验公网 HTTPS 与媒体域名；完成私有包匿名拒绝核对、每日备份/30 天生命周期/失败告警、恢复后商品订单核验、正式 seed/邮件、30 分钟首次上线计时与非空站点升级回滚。Stripe/Elements、在线卡 webhook、账户、搜索和最终品牌 UI 仍待后续。

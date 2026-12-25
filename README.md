@@ -40,7 +40,7 @@ R2 文件 provider 已配置，Admin 上传、商品关联、回显与 Storefron
 - **Admin 媒体上传（真实 R2）：** 商品图 multipart 路由只接受 JPEG/PNG/WebP 且声明类型、扩展名和文件签名一致；单文件 5 MiB、每请求最多 4 张，Caddy 总请求上限默认 12MB。隔离生产镜像验证未登录 401、合法上传 200、伪装文件 400、超量 400、超限 413、删除 200 与静态资源 404。使用真实 R2 完成本地全流程：Admin 上传 → 关联临时商品并回显 → Storefront 列表与详情页展示 `cdn.xelora.cc.cd` 图片 → 删除商品后目录移除、详情 404 → 删除文件后绕过 CDN 缓存的 URL 返回 404（缓存直连可能短暂命中）。测试商品、文件、临时管理员与临时容器均已清理。
 - **测试基线：** Backend **42**、Storefront **265**；真实本地 Playwright **6/6** 为此前通过记录。空库修复后 Backend lint/typecheck 通过。
 - **Instabox 隔离验收：** 私有 GHCR 包 `ghcr.io/wxylkxyzz/medusa-backend-private` 与 `ghcr.io/wxylkxyzz/medusa-storefront-private` 已按 digest 拉取，原公开包保留，`latest` 未推进。空库迁移成功，API `/health`、Admin `/app`、Storefront `/store` 经 Caddy 主机回环 HTTP 返回 200；这不构成公网 HTTPS 验收。Admin 上传、商品关联、Admin 回显及 Storefront SSR 图片 URL 使用真实 R2 验证成功。`api.nivo.cc.cd` 与 `assets.nivo.cc.cd` 当前未解析，DNS 未切换。
-- **空库初始化与备份：** `b4fa35b` 修复 US Region 国家关联误判，全新空库首次和重复初始化均通过；Instabox 复验通过只读挂载注入该修复脚本，当前后端镜像尚未包含修复。备份上传至私有 `medusa-backup` 桶的 `acceptance-20261222/` 前缀，并在无网络独立 PostgreSQL 恢复成功，找到 151 张用户表；尚未逐项核对商品、订单与关联，或启用 timer/告警。
+- **空库初始化与备份：** `b4fa35b` 修复 US Region 国家关联误判，全新空库首次和重复初始化均通过；Instabox 复验通过只读挂载注入该修复脚本，当前后端镜像尚未包含修复。备份上传至私有 `medusa-store` 桶的 `acceptance-20261222/` 前缀，并在无网络独立 PostgreSQL 恢复成功，找到 151 张用户表；尚未逐项核对商品、订单与关联，或启用 timer/告警。
 - **剩余上线工作：** 把国家校验修复纳入生产 seed/bootstrap 并发布新镜像，从全新空卷复验；配置 DNS 后验公网 HTTPS 和媒体域名；设置每日备份、30 天生命周期及失败/超 24 小时告警；核对隔离恢复后的商品与订单；完成正式 seed、邮件、Manual 下单、30 分钟首次部署计时和非空站点升级/回滚演练。
 
 ### Storefront V1 presentation boundary
