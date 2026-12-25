@@ -4,7 +4,7 @@
 
 ## 上线前置条件
 
-- 一台装好 Docker Engine 与 Compose v2、与发布镜像架构匹配的 Linux 主机；开放公网 TCP 80/443，数据库、Redis、应用端口不对公网开放。确认磁盘空间、时钟和服务器访问权限。
+- 一台装好 Docker Engine、Compose v2 与 Node.js 24、与发布镜像架构匹配的 Linux 主机；开放公网 TCP 80/443，数据库、Redis、应用端口不对公网开放。确认磁盘空间、时钟和服务器访问权限。
 - 可以管理上述 Cloudflare DNS 记录。若启用代理，验证源站证书后使用 Full (strict)；不要启用 Flexible。保留现有首页，先验证 API 域名和目标 Storefront，最后才切正式入口。不要将 Medusa `/store` API 混入同域 Storefront `/store` 页面。
 - GHCR 后端与店面包在组织/账户侧设置为私有，并授予对应仓库的发布访问权限。部署端单独使用获授权的只读凭证登录 GHCR；不把凭证写入 Compose、应用环境或镜像。不在命令行参数、终端日志或工单粘贴实际凭证。
 - Cloudflare R2 商品媒体桶与私有备份桶分离，两个桶使用不同的桶级凭证。媒体桶只经 `assets.nivo.cc.cd` 提供公开读，使用自定义域名，不启用 `r2.dev` 作为生产地址。`R2_ENDPOINT` 是后端 S3 API 地址；`R2_FILE_URL` 是店面可用的 HTTPS 读取地址，两者不可混用。
@@ -19,7 +19,7 @@
 
 ## 环境变量
 
-把 `infra/production/.env.example` 复制到 `infra/production/.env`。若 systemd 以 `medusa` 用户运行备份任务，将文件设为 `root:medusa`、权限 `0640`；其他部署方式使用仅部署账户可读的权限。三个独立的随机值用于 `POSTGRES_PASSWORD`、`JWT_SECRET`、`COOKIE_SECRET`；在受保护终端每项分别运行 `openssl rand -hex 32`。不要用应用容器传递 GHCR 或备份凭证。不要在当前 shell 中导出覆盖同名 Compose 变量的值。
+生产应用唯一模板为 `infra/production/.env.example`，VPS 复制为被 Git 忽略的 `infra/production/.env`。应用 env 与备份 env 均设 `medusa:medusa`、权限 `0600`，仅受控部署账户和 medusa 服务用户可读。Emily 在 VPS 本地生成并填写 `POSTGRES_PASSWORD`、`JWT_SECRET`、`COOKIE_SECRET`；GHCR PAT 与备份 R2 token 不进入应用 env。环境变量采用大写下划线命名；`NEXT_PUBLIC_*` 仅用于 Storefront 公开配置。Compose 的必填值使用 `${VAR:?}` fail-fast，RESEND 一对可选值为空则关闭邮件；publishable key backend-only 阶段可空，启动 Storefront 前必须校验非空。
 
 | 变量 | 要求及默认值 |
 | --- | --- |
@@ -37,6 +37,8 @@
 
 `REDIS_URL`、外部站点 URL、CORS 和内部 Store API 地址由 Compose 根据服务名和域名配置。Stripe 尚未接入，不需要配置 Stripe 密钥。验证 env 时使用 `--render` / `config --quiet`，不要输出完整解析配置（它包含密钥）。
 
+统一校验命令：应用 env 使用 `node infra/production/validate-config.mjs infra/production/.env`；准备启动 Storefront 时追加 `--with-storefront`。备份 env 使用 `node infra/production/validate-config.mjs --backup-env /etc/medusa/postgres-backup.env --app-env infra/production/.env`，检查必填值、格式以及备份桶/token 与媒体配置不重用；校验不打印秘密。Compose 只运行 `config --quiet`。
+
 备份使用独立的 `/etc/medusa/postgres-backup.env`，变量为 `R2_BACKUP_ENDPOINT`、`R2_BACKUP_BUCKET`、`R2_BACKUP_ACCESS_KEY_ID`、`R2_BACKUP_SECRET_ACCESS_KEY`（必填），`R2_BACKUP_REGION=auto`、`R2_BACKUP_PREFIX=postgres/`、`PRODUCTION_COMPOSE_PROJECT=b2c-medusa-production`（可选），以及 `RESTORE_DRILL_POSTGRES_IMAGE`、`RESTORE_DRILL_MIN_TABLES`；详细契约见 [备份说明](../infra/production/backup/README.md)。备份 R2 凭证只需该私有桶的 list/get/put，不需要写进应用 `.env`。
 
 ## 首次部署步骤
@@ -44,7 +46,7 @@
 从仓库根目录执行。运行 `pull` 前先用部署账户完成 `docker login ghcr.io --password-stdin`，由凭证管理器把只读令牌送入 stdin。
 
 ```bash
-node infra/production/validate-config.mjs --render
+node infra/production/validate-config.mjs infra/production/.env
 compose_prod() {
   docker compose --env-file infra/production/.env -f infra/production/compose.yaml "$@"
 }
@@ -53,7 +55,7 @@ compose_prod up -d postgres redis migrate backend-server backend-worker caddy
 compose_prod ps -a
 ```
 
-确认 `migrate` 成功退出、`backend-server` 健康。使用 Admin 初始化流程时，确认 API 域名 HTTPS 已可用后邀请首位 Admin，再按下一节在 Admin 中配置站点。使用 seed 流程时跳过这里的邀请命令，先运行 seed 并检查 Region、渠道和支付关联，再邀请首位 Admin。两种流程完成站点基础配置后，在 `.env` 中填写对应渠道的 publishable key 并执行 `compose_prod up -d storefront`。
+确认 `migrate` 成功退出、`backend-server` 健康。使用 Admin 初始化流程时，确认 API 域名 HTTPS 已可用后邀请首位 Admin，再按下一节在 Admin 中配置站点。使用 seed 流程时跳过这里的邀请命令，先运行 seed 并检查 Region、渠道和支付关联，再邀请首位 Admin。两种流程完成站点基础配置后，在 `.env` 中填写 publishable key，执行 `node infra/production/validate-config.mjs infra/production/.env --with-storefront`，再用 `compose.yaml` 与 `compose.storefront.yaml` 两个文件执行 `up -d storefront`。
 
 ```bash
 compose_prod exec -w /app/apps/backend backend-server \
@@ -93,7 +95,7 @@ compose_prod run --rm --no-deps \
 
 在 [独立备份配置](../infra/production/backup/README.md) 中设置私有 R2 桶及 `postgres/` 前缀的 30 天过期规则；按文档安装每日 timer，并为失败或最近成功备份超过 24 小时配置告警。每日备份的 RPO 目标是 24 小时，不保证失败时仍能达到。上线和升级前额外完成一次 `pg_dump`。
 
-示例 systemd 以 `medusa` 用户运行备份服务并读取 `infra/production/.env`；部署时应让 `medusa` 服务用户能访问仓库目录和该 env 文件，建议使用 `root:medusa`、`0640`，禁止 world-readable。恢复服务不读取生产 Compose env，只需要 `/etc/medusa/postgres-backup.env` 和 Docker 访问。备份 R2 凭证只在 `/etc/medusa/postgres-backup.env`，建议使用 `root:medusa`、`0640`。
+systemd 备份服务以 `medusa` 用户运行；应用 env 和独立备份 env 都采用 `medusa:medusa`、权限 `0600`，不授予 group/world 读取。恢复服务不读取生产 Compose env，只需要 `/etc/medusa/postgres-backup.env` 和 Docker 访问。
 
 `production-postgres-restore-drill.sh` 校验远端备份及校验文件，恢复到无网络的独立临时 PostgreSQL。它不使用 Compose 项目或连接 production Compose 网络；`PRODUCTION_COMPOSE_PROJECT` 仅用于 backup 脚本定位生产 `postgres` 服务。默认表数验证只证明可恢复；验收另外在隔离站点副本上核对实际商品、订单及关联，并记录恢复时间。数据库备份不包含 R2 商品图片对象；媒体桶另配保留和恢复策略。
 
@@ -144,13 +146,13 @@ compose_prod run --rm --no-deps \
 
 The current Oracle Osaka host is reported as 2 vCPU, 1 GiB RAM and 2 GiB swap. Do **not** apply arbitrary hard container limits: the previously sampled local Backend server, Worker and Storefront already use approximately 247 MiB, 227 MiB and 139 MiB respectively, before startup/traffic peaks. Tight limits on a 1 GiB host could cause repeatable OOM kills. Treat this machine only as a constrained low-traffic trial until real host measurements prove otherwise; prefer resizing to at least 2 GiB RAM before production orders. Swap is an OOM safety buffer, not extra reliable RAM.
 
-Copy `infra/production/.env.osaka.example` to the ignored `infra/production/.env` on the host. It pins backend digest `sha256:b54e2a485957f31777bd02e2d90a20cab01ecf23a9d9980b164573e32fc67e3f` and storefront digest `sha256:0476478fe1a23483c10aa39bca45aaf7a7992d0050b90506220bbab8b9744d96`; deployment must verify the local RepoDigests after pull. Emily fills blank secrets directly on the VPS from her secure store. The application env uses only the `medusa-media` token and `R2_FILE_URL=https://assets.nivo.cc.cd`; do not put the backup token or GHCR PAT in it.
+Copy the canonical `infra/production/.env.example` to the ignored `infra/production/.env` on the host. It pins backend digest `sha256:b54e2a485957f31777bd02e2d90a20cab01ecf23a9d9980b164573e32fc67e3f` and storefront digest `sha256:0476478fe1a23483c10aa39bca45aaf7a7992d0050b90506220bbab8b9744d96`; deployment must verify the local RepoDigests after pull. Emily fills blank secrets directly on the VPS from her secure store. The application env uses only the `medusa-media` token and `R2_FILE_URL=https://assets.nivo.cc.cd`; do not put the backup token or GHCR PAT in it.
 
 Protect env permissions and validate without printing rendered secrets:
 
 ```bash
-sudo chown root:medusa /opt/medusa/infra/production/.env
-sudo chmod 0640 /opt/medusa/infra/production/.env
+sudo chown medusa:medusa /opt/medusa/infra/production/.env
+sudo chmod 0600 /opt/medusa/infra/production/.env
 sudo -u medusa test -r /opt/medusa/infra/production/.env
 cd /opt/medusa
 node infra/production/validate-config.mjs infra/production/.env
@@ -164,17 +166,18 @@ Log in to private GHCR with a read-only `read:packages` token delivered by a cre
 sudo -u medusa /opt/medusa/scripts/production-deploy-osaka.sh
 ```
 
-The script runs the Node env validator when Node is available and always runs `docker compose config --quiet`, pulls digest-pinned images, verifies Backend and Storefront RepoDigest metadata, starts PostgreSQL/Redis and waits for both healthchecks, runs migrations and checks exit code 0, then starts Backend/Worker/Caddy and waits for Backend health. It intentionally does not start Storefront until site initialization and publishable-key setup are complete. After that, run:
+The script runs the Node env validator and `docker compose config --quiet`, pulls digest-pinned base-stack images, verifies the Backend RepoDigest, starts PostgreSQL/Redis and waits for both healthchecks, runs migrations and checks exit code 0, then starts Backend/Worker/Caddy and waits for Backend health. It intentionally does not start Storefront until site initialization and publishable-key setup are complete. Validate the app env with `--with-storefront`, then run:
 
 ```bash
 sudo -u medusa docker compose --project-name b2c-medusa-production \
   --env-file /opt/medusa/infra/production/.env \
-  -f /opt/medusa/infra/production/compose.yaml up -d storefront
+  -f /opt/medusa/infra/production/compose.yaml \
+  -f /opt/medusa/infra/production/compose.storefront.yaml up -d storefront
 ```
 
 Run `docker stats --no-stream`, `free -h`, `vmstat 1 60`, disk checks, and inspect kernel OOM logs during representative storefront/checkout/admin activity. If there is a container OOM, sustained swap-in/out, degraded checkout latency, or repeated restart, stop acceptance and resize RAM before retrying. Do not perform image builds on this host.
 
-The existing backup scripts and systemd timers remain the source of truth. Install `infra/production/backup/backup.env.osaka.example` as `/etc/medusa/postgres-backup.env`, replace blank credentials with `medusa-backup-rw` credentials scoped only to private bucket `medusa-backup`, and set owner `root:medusa`, mode `0640`. Muse must confirm the R2 bucket's `postgres/` lifecycle expiration is 30 days. Install and enable the existing daily backup timer and optional quarterly restore-drill timer following `infra/production/backup/README.md`. Run one manual backup and restore drill; inspect the journal and confirm checksum/object size. The backup script does not create lifecycle rules or failure notifications by itself, so monitoring must alert on a failed unit and a last successful backup older than 24 hours.
+The existing backup scripts and systemd timers remain the source of truth. Install `infra/production/backup/backup.env.example` as `/etc/medusa/postgres-backup.env`, fill credentials locally using `medusa-backup-rw` scoped only to private bucket `medusa-backup`, and set owner `medusa:medusa`, mode `0600`. Muse must confirm the R2 bucket's `postgres/` lifecycle expiration is 30 days. Install and enable the existing daily backup timer and optional quarterly restore-drill timer following `infra/production/backup/README.md`. Run one manual backup and restore drill; inspect the journal and confirm checksum/object size. The backup script does not create lifecycle rules or failure notifications by itself, so monitoring must alert on a failed unit and a last successful backup older than 24 hours.
 
 The backup script writes the custom-format dump and a `.sha256` sidecar under the `postgres/` key prefix in `medusa-backup`, verifies both remote object sizes, and never deletes remote objects. The R2 lifecycle rule must be configured separately on `medusa-backup` to expire that prefix after 30 days; the token needs only list/get/put and must not be shared with media. `medusa-store` has no active deployment variable or script target; its known use is the historical acceptance backup recorded above. Confirm its present owner/purpose separately before assigning it another role.
 

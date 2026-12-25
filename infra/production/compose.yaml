@@ -11,8 +11,8 @@
 #   docker compose --env-file infra/production/.env -f infra/production/compose.yaml up -d \
 #     postgres redis migrate backend-server backend-worker caddy
 #
-# After bootstrap, set NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY in .env and run:
-#   docker compose --env-file infra/production/.env -f infra/production/compose.yaml up -d storefront
+# Storefront is defined in compose.storefront.yaml so its required publishable
+# key can fail fast without blocking the initial backend-only startup.
 #
 # A new BACKEND_IMAGE digest recreates `migrate`; backend-server and
 # backend-worker wait for it to exit 0 before starting. To rerun migrations
@@ -149,32 +149,6 @@ services:
     init: true
     restart: unless-stopped
     stop_grace_period: 30s
-    logging: *default-logging
-
-  storefront:
-    image: "${STOREFRONT_IMAGE:?set STOREFRONT_IMAGE}"
-    environment:
-      NODE_ENV: production
-      MEDUSA_BACKEND_URL_INTERNAL: http://backend-server:9000
-      NEXT_PUBLIC_MEDUSA_BACKEND_URL: "https://${API_DOMAIN:?set API_DOMAIN}"
-      NEXT_PUBLIC_BASE_URL: "https://${STOREFRONT_DOMAIN:?set STOREFRONT_DOMAIN}"
-      NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: "${NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY:-}"
-      NEXT_PUBLIC_DEFAULT_REGION: "${NEXT_PUBLIC_DEFAULT_REGION:-us}"
-      MEDUSA_SALES_CHANNEL_ID: "${MEDUSA_SALES_CHANNEL_ID:-}"
-    depends_on:
-      backend-server:
-        condition: service_healthy
-    networks:
-      - edge
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
-    init: true
-    restart: unless-stopped
-    stop_grace_period: 15s
     logging: *default-logging
 
   caddy:

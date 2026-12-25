@@ -4,6 +4,7 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 ENV_FILE="${PRODUCTION_ENV_FILE:-$ROOT_DIR/infra/production/.env}"
 COMPOSE_FILE="$ROOT_DIR/infra/production/compose.yaml"
+STOREFRONT_COMPOSE_FILE="$ROOT_DIR/infra/production/compose.storefront.yaml"
 PROJECT_NAME="${PRODUCTION_COMPOSE_PROJECT:-b2c-medusa-production}"
 HEALTH_TIMEOUT_SECONDS="${DEPLOY_HEALTH_TIMEOUT_SECONDS:-180}"
 
@@ -14,6 +15,7 @@ fail() {
 
 [[ -r "$ENV_FILE" ]] || fail "env file is not readable: $ENV_FILE"
 [[ -r "$COMPOSE_FILE" ]] || fail "Compose file is missing: $COMPOSE_FILE"
+[[ -r "$STOREFRONT_COMPOSE_FILE" ]] || fail "Storefront Compose overlay is missing: $STOREFRONT_COMPOSE_FILE"
 [[ "$HEALTH_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] || fail "DEPLOY_HEALTH_TIMEOUT_SECONDS must be a positive integer"
 
 compose() {
@@ -23,11 +25,8 @@ compose() {
 }
 
 printf '%s\n' 'Checking production env and Compose syntax without rendering secrets...'
-if command -v node >/dev/null 2>&1; then
-  node "$ROOT_DIR/infra/production/validate-config.mjs" "$ENV_FILE"
-else
-  printf '%s\n' 'WARN: Node.js is not installed on the host; Compose syntax validation will run instead.' >&2
-fi
+command -v node >/dev/null 2>&1 || fail 'Node.js is required to run the production env validator'
+node "$ROOT_DIR/infra/production/validate-config.mjs" "$ENV_FILE"
 compose config --quiet
 
 image_ref() {
@@ -69,10 +68,11 @@ wait_for_container_health() {
 backend_ref="$(image_ref BACKEND_IMAGE)"
 storefront_ref="$(image_ref STOREFRONT_IMAGE)"
 printf '%s\n' 'Pulling digest-pinned application and service images...'
-compose pull
+compose pull postgres redis migrate backend-server backend-worker caddy
+docker pull "$storefront_ref" >/dev/null
 verify_repo_digest "$backend_ref"
 verify_repo_digest "$storefront_ref"
-printf '%s\n' 'Pinned backend and storefront RepoDigests verified.'
+printf '%s\n' 'Pinned Backend and Storefront RepoDigests verified. Storefront service remains stopped until the key is configured.'
 
 printf '%s\n' 'Starting PostgreSQL and Redis...'
 compose up -d postgres redis
@@ -91,6 +91,11 @@ wait_for_container_health backend-server
 
 printf '%s\n' 'Backend is healthy; Worker and Caddy have been started.'
 printf '%s\n' 'Complete site seed/Admin setup and set NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY before starting Storefront.'
-printf '  docker compose --project-name %q --env-file %q -f %q up -d storefront\n' \
-  "$PROJECT_NAME" "$ENV_FILE" "$COMPOSE_FILE"
+printf '%s\n' 'Validate before Storefront startup:'
+printf '  node %q %q --with-storefront\n' "$ROOT_DIR/infra/production/validate-config.mjs" "$ENV_FILE"
+printf '  docker compose --project-name %q --env-file %q -f %q -f %q config --quiet\n' \
+  "$PROJECT_NAME" "$ENV_FILE" "$COMPOSE_FILE" "$STOREFRONT_COMPOSE_FILE"
+printf '%s\n' 'Then start Storefront:'
+printf '  docker compose --project-name %q --env-file %q -f %q -f %q up -d storefront\n' \
+  "$PROJECT_NAME" "$ENV_FILE" "$COMPOSE_FILE" "$STOREFRONT_COMPOSE_FILE"
 printf '%s\n' 'This script does not claim HTTPS, checkout, media, email or backup acceptance.'

@@ -46,6 +46,8 @@ jobs:
         run: |
           node infra/production/validate-config.mjs infra/production/.env.example --allow-placeholders
           docker compose --env-file infra/production/.env.example -f infra/production/compose.yaml config --quiet
+          NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=pk_compose_validation_placeholder docker compose --env-file infra/production/.env.example -f infra/production/compose.yaml -f infra/production/compose.storefront.yaml config --quiet
+          node infra/production/validate-config.mjs infra/production/backup/backup.env.example --backup-env --allow-placeholders
           node --test .github/scripts/backend-release.test.mjs
           bash -n scripts/production-postgres-*.sh
           bash scripts/production-postgres-backup.test.sh

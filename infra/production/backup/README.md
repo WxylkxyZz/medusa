@@ -49,12 +49,17 @@ environment.
 
 ### Required Environment
 
-For the Osaka first site, copy `backup.env.osaka.example`; otherwise copy
-`backup.env.example` to a protected location such as
-`/etc/medusa/postgres-backup.env` and replace the placeholders. The systemd
-units load it with `EnvironmentFile=`.
+Copy the single `backup.env.example` template to
+`/etc/medusa/postgres-backup.env` and fill secrets locally. The systemd units
+load it with `EnvironmentFile=`. Keep owner `medusa:medusa`, mode `0600`.
+Validate it without printing values:
 
-The Osaka template fixes bucket `medusa-backup`, endpoint
+```bash
+node infra/production/validate-config.mjs --backup-env /etc/medusa/postgres-backup.env \
+  --app-env infra/production/.env
+```
+
+The canonical production backup template fixes bucket `medusa-backup`, endpoint
 `https://5e2b979c9eb1ba6a6a1f33ab5ac2082c.r2.cloudflarestorage.com` and prefix
 `postgres/`. Emily fills only the blank backup token ID and secret on the VPS.
 Use the `medusa-backup-rw` token only for this private bucket with list/get/put
@@ -139,8 +144,8 @@ so execution does not depend on copied executable-bit metadata. Adjust paths
 and the user/group if needed.
 
 ```bash
-sudo install -d -m 0750 -o root -g medusa /etc/medusa
-sudo install -m 0640 -o root -g medusa \
+sudo install -d -m 0700 -o medusa -g medusa /etc/medusa
+sudo install -m 0600 -o medusa -g medusa \
   infra/production/backup/backup.env.example \
   /etc/medusa/postgres-backup.env
 sudoedit /etc/medusa/postgres-backup.env
@@ -152,8 +157,8 @@ sudo install -m 0644 \
   infra/production/backup/systemd/medusa-postgres-restore-drill.timer \
   /etc/systemd/system/
 
-sudo chown root:medusa /opt/medusa/infra/production/.env
-sudo chmod 0640 /opt/medusa/infra/production/.env
+sudo chown medusa:medusa /opt/medusa/infra/production/.env
+sudo chmod 0600 /opt/medusa/infra/production/.env
 sudo -u medusa test -r /opt/medusa/infra/production/.env
 sudo -u medusa test -r /etc/medusa/postgres-backup.env
 sudo -u medusa test -x /usr/bin/bash

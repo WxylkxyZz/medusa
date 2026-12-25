@@ -23,10 +23,14 @@ const placeholderPatterns = [
 
 function usage() {
   return [
-    "Usage: node infra/production/validate-config.mjs [env-file] [--render] [--allow-placeholders]",
+    "Usage: node infra/production/validate-config.mjs [env-file] [--render] [--with-storefront] [--allow-placeholders]",
+    "       node infra/production/validate-config.mjs --backup-env [backup-env-file] [--app-env app-env-file] [--allow-placeholders]",
     "",
-    "Validates infra/production/.env (or the supplied env file) without printing secret values.",
+    "Validates the production app env or the separate PostgreSQL backup env without printing secret values.",
     "  --render              Also run `docker compose ... config --quiet` offline.",
+    "  --with-storefront     Require NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY before Storefront startup.",
+    "  --backup-env          Validate the backup-only env contract instead of the app env.",
+    "  --app-env FILE        With --backup-env, compare bucket and token values against the app env without printing them.",
     "  --allow-placeholders  Validate template syntax while allowing placeholder values.",
   ].join("\n")
 }
@@ -81,8 +85,12 @@ function main() {
   let envArg
   let render = false
   let allowPlaceholders = false
+  let backupEnv = false
+  let withStorefront = false
+  let appEnvArg
 
-  for (const arg of args) {
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index]
     if (arg === "--help" || arg === "-h") {
       console.log(usage())
       process.exit(0)
@@ -93,6 +101,25 @@ function main() {
     }
     if (arg === "--allow-placeholders") {
       allowPlaceholders = true
+      continue
+    }
+    if (arg === "--backup-env") {
+      backupEnv = true
+      continue
+    }
+    if (arg === "--with-storefront") {
+      withStorefront = true
+      continue
+    }
+    if (arg === "--app-env") {
+      const next = args[index + 1]
+      if (!next || next.startsWith("-")) {
+        console.error("ERROR: --app-env requires a file path")
+        process.exit(2)
+      }
+      appEnvArg = next
+      args.splice(index, 2)
+      index -= 1
       continue
     }
     if (arg.startsWith("-")) {
@@ -107,7 +134,16 @@ function main() {
     envArg = arg
   }
 
-  const envPath = envArg ? resolve(process.cwd(), envArg) : defaultEnvPath
+  if (backupEnv && render) {
+    console.error("ERROR: --render is only supported for the production app env")
+    process.exit(2)
+  }
+
+  const envPath = envArg
+    ? resolve(process.cwd(), envArg)
+    : backupEnv
+      ? resolve(scriptDir, "backup/backup.env")
+      : defaultEnvPath
   const displayPath = relative(process.cwd(), envPath) || envPath
   let content
   try {
@@ -120,10 +156,105 @@ function main() {
   const { values, errors } = parseEnvFile(content)
   const warnings = []
 
+  if (backupEnv) {
+    const backupGet = (key) => (values.get(key) ?? "").trim()
+    const backupRequired = (key) => {
+      const value = backupGet(key)
+      if (!value) errors.push(`${key}: required`)
+      return value
+    }
+    const isPlaceholder = (value) => placeholderPatterns.some((pattern) => pattern.test(value))
+    const backupAllowedKeys = new Set([
+      "R2_BACKUP_ENDPOINT", "R2_BACKUP_BUCKET", "R2_BACKUP_ACCESS_KEY_ID", "R2_BACKUP_SECRET_ACCESS_KEY",
+      "R2_BACKUP_REGION", "R2_BACKUP_PREFIX", "RESTORE_DRILL_POSTGRES_IMAGE", "RESTORE_DRILL_MIN_TABLES",
+      "PRODUCTION_COMPOSE_FILE", "PRODUCTION_ENV_FILE", "PRODUCTION_COMPOSE_PROJECT",
+    ])
+    try {
+      const mode = statSync(envPath).mode & 0o777
+      if ((mode & 0o077) !== 0 && !allowPlaceholders) {
+        errors.push(`${displayPath}: secret file permissions must not grant group/other access (use chmod 600)`)
+      } else if ((mode & 0o077) !== 0) {
+        warnings.push(`${displayPath} permissions should be 0600 on the VPS`)
+      }
+    } catch {}
+    for (const key of values.keys()) {
+      if (!backupAllowedKeys.has(key)) errors.push(`${key}: unsupported backup env variable`)
+    }
+    const checkSecret = (key, minLength) => {
+      const value = backupRequired(key)
+      if (allowPlaceholders && isPlaceholder(value)) return value
+      if (!value) errors.push(`${key}: required`)
+      if (value && value.length < minLength && !(allowPlaceholders && isPlaceholder(value))) errors.push(`${key}: must be at least ${minLength} characters`)
+      if (value && /\s/.test(value)) errors.push(`${key}: must not contain whitespace`)
+      if (value && isPlaceholder(value) && !allowPlaceholders) errors.push(`${key}: replace placeholder value before deployment`)
+      return value
+    }
+    const backupEndpoint = backupRequired("R2_BACKUP_ENDPOINT")
+    try {
+      const endpoint = new URL(backupEndpoint)
+      if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.pathname !== "/" || endpoint.search || endpoint.hash) {
+        errors.push("R2_BACKUP_ENDPOINT: must be a bare https:// R2 S3 API endpoint")
+      }
+    } catch {
+      errors.push("R2_BACKUP_ENDPOINT: must be a valid https:// URL")
+    }
+    const backupBucket = backupRequired("R2_BACKUP_BUCKET")
+    if (backupBucket && !(allowPlaceholders && isPlaceholder(backupBucket))) {
+      if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(backupBucket)) errors.push("R2_BACKUP_BUCKET: must be a valid lowercase bucket name")
+      if (isPlaceholder(backupBucket) && !allowPlaceholders) errors.push("R2_BACKUP_BUCKET: replace placeholder value before deployment")
+    }
+    const backupAccessKey = checkSecret("R2_BACKUP_ACCESS_KEY_ID", 8)
+    const backupSecretKey = checkSecret("R2_BACKUP_SECRET_ACCESS_KEY", 16)
+    if (backupAccessKey && backupAccessKey === backupSecretKey) errors.push("backup Access Key ID and Secret Access Key must differ")
+    if (appEnvArg) {
+      const appPath = resolve(process.cwd(), appEnvArg)
+      let appValues
+      try {
+        appValues = parseEnvFile(readFileSync(appPath, "utf8")).values
+      } catch {
+        errors.push("--app-env: cannot read app env file")
+      }
+      if (appValues) {
+        if (backupBucket && backupBucket === (appValues.get("R2_FILE_BUCKET") ?? "").trim()) {
+          errors.push("R2_BACKUP_BUCKET must differ from R2_FILE_BUCKET")
+        }
+        for (const [backupName, appName] of [
+          ["R2_BACKUP_ACCESS_KEY_ID", "R2_ACCESS_KEY_ID"],
+          ["R2_BACKUP_SECRET_ACCESS_KEY", "R2_SECRET_ACCESS_KEY"],
+        ]) {
+          const backupValue = backupGet(backupName)
+          const appValue = (appValues.get(appName) ?? "").trim()
+          if (backupValue && appValue && backupValue === appValue) {
+            errors.push(`${backupName} must not reuse ${appName}`)
+          }
+        }
+      }
+    }
+    const backupRegion = backupGet("R2_BACKUP_REGION") || "auto"
+    if (!/^[A-Za-z0-9._-]+$/.test(backupRegion)) errors.push("R2_BACKUP_REGION: use auto or a valid region code")
+    const backupPrefix = backupGet("R2_BACKUP_PREFIX") || "postgres/"
+    if (!/^[A-Za-z0-9._/-]+\/$/.test(backupPrefix) || backupPrefix.includes("..") || backupPrefix.includes("//")) {
+      errors.push("R2_BACKUP_PREFIX: use a safe object prefix ending in /")
+    }
+    const restoreImage = backupGet("RESTORE_DRILL_POSTGRES_IMAGE") || "postgres:16.8-bookworm"
+    if (!/^[A-Za-z0-9][A-Za-z0-9._/:@-]*$/.test(restoreImage)) errors.push("RESTORE_DRILL_POSTGRES_IMAGE: invalid container image reference")
+    const minTables = backupGet("RESTORE_DRILL_MIN_TABLES") || "1"
+    if (!/^[1-9][0-9]*$/.test(minTables)) errors.push("RESTORE_DRILL_MIN_TABLES: must be a positive integer")
+    if (errors.length) {
+      for (const error of errors) console.error(`ERROR: ${error}`)
+      console.error(`FAILED: ${displayPath} has ${errors.length} configuration error(s).`)
+      process.exit(1)
+    }
+    console.log(`OK: ${displayPath} passed backup configuration validation.`)
+    return
+  }
+
   try {
     const mode = statSync(envPath).mode & 0o777
-    if ((mode & 0o077) !== 0) {
-      warnings.push(`${displayPath} has permissions ${mode.toString(8)}; chmod 600 is recommended`)
+    if ((mode & 0o077) !== 0 && !allowPlaceholders) {
+      errors.push(`${displayPath}: secret file permissions must not grant group/other access (use chmod 600)`)
+    } else if ((mode & 0o077) !== 0) {
+      warnings.push(`${displayPath} permissions should be 0600 when copied to the VPS`)
     }
   } catch {}
 
@@ -165,6 +296,16 @@ function main() {
 
   const backendImage = validateImage("BACKEND_IMAGE")
   const storefrontImage = validateImage("STOREFRONT_IMAGE")
+  const allowedKeys = new Set([
+    "BACKEND_IMAGE", "STOREFRONT_IMAGE", "API_DOMAIN", "STOREFRONT_DOMAIN",
+    "POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD", "JWT_SECRET", "COOKIE_SECRET",
+    "R2_ENDPOINT", "R2_REGION", "R2_FILE_URL", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_FILE_BUCKET",
+    "RESEND_API_KEY", "RESEND_FROM_EMAIL", "RESEND_API_URL", "NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY",
+    "NEXT_PUBLIC_DEFAULT_REGION", "MEDUSA_SALES_CHANNEL_ID", "CADDY_MAX_REQUEST_BODY",
+  ])
+  for (const key of values.keys()) {
+    if (!allowedKeys.has(key)) errors.push(`${key}: unsupported production env variable`)
+  }
   if (backendImage && storefrontImage && backendImage === storefrontImage) {
     errors.push("BACKEND_IMAGE and STOREFRONT_IMAGE must differ")
   }
@@ -281,6 +422,7 @@ function main() {
     if (/\s/.test(value)) errors.push(`${key}: must not contain whitespace`)
     placeholderError(key, value)
   }
+  if (r2AccessKeyId && r2AccessKeyId === r2SecretAccessKey) errors.push("R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY must differ")
 
   if (r2FileBucket && !(allowPlaceholders && isPlaceholder(r2FileBucket))) {
     if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(r2FileBucket)) {
@@ -318,7 +460,8 @@ function main() {
 
   const publishableKey = get("NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY")
   if (!publishableKey) {
-    warnings.push("NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY is empty; start backend-only first, then set the key and start storefront")
+    if (withStorefront) errors.push("NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: required when --with-storefront is set")
+    else warnings.push("NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY is empty; backend-only validation only. Set it and rerun with --with-storefront before starting Storefront")
   } else if (!(allowPlaceholders && isPlaceholder(publishableKey))) {
     if (!/^pk_[A-Za-z0-9_-]+$/.test(publishableKey)) {
       errors.push("NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY: must be a real pk_... publishable key")
