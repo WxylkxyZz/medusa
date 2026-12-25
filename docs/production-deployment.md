@@ -138,3 +138,43 @@ compose_prod run --rm --no-deps \
 - 在独立站点副本恢复并核对代表性商品、订单与关联，记录备份时间和恢复耗时。当前 151 张用户表的检查只证明结构可恢复。
 - 用正式 seed、邮件配置完成首次上线流程和 30 分钟计时。当前空库模板尚未完成正式站点初始化、邮件投递和完整购物下单验收。
 - 以非空站点副本验证升级、迁移失败处理和回滚。旧镜像只可在 schema 兼容时回退；已执行不兼容迁移时须恢复升级前备份到独立库、核验数据并显式切换，回滚后对账快照之后的订单、线下收款、邮件和媒体变更。不得把仅启动旧镜像描述为数据库回滚。
+
+## Oracle Osaka 1 GiB constrained pilot profile
+
+The current Oracle Osaka host is reported as 2 vCPU, 1 GiB RAM and 2 GiB swap. Do **not** apply arbitrary hard container limits: the previously sampled local Backend server, Worker and Storefront already use approximately 247 MiB, 227 MiB and 139 MiB respectively, before startup/traffic peaks. Tight limits on a 1 GiB host could cause repeatable OOM kills. Treat this machine only as a constrained low-traffic trial until real host measurements prove otherwise; prefer resizing to at least 2 GiB RAM before production orders. Swap is an OOM safety buffer, not extra reliable RAM.
+
+Copy `infra/production/.env.osaka.example` to the ignored `infra/production/.env` on the host. It pins backend digest `sha256:b54e2a485957f31777bd02e2d90a20cab01ecf23a9d9980b164573e32fc67e3f` and storefront digest `sha256:0476478fe1a23483c10aa39bca45aaf7a7992d0050b90506220bbab8b9744d96`; deployment must verify the local RepoDigests after pull. Emily fills blank secrets directly on the VPS from her secure store. The application env uses only the `medusa-media` token and `R2_FILE_URL=https://assets.nivo.cc.cd`; do not put the backup token or GHCR PAT in it.
+
+Protect env permissions and validate without printing rendered secrets:
+
+```bash
+sudo chown root:medusa /opt/medusa/infra/production/.env
+sudo chmod 0640 /opt/medusa/infra/production/.env
+sudo -u medusa test -r /opt/medusa/infra/production/.env
+cd /opt/medusa
+node infra/production/validate-config.mjs infra/production/.env
+sudo -u medusa docker compose --project-name b2c-medusa-production \
+  --env-file infra/production/.env -f infra/production/compose.yaml config --quiet
+```
+
+Log in to private GHCR with a read-only `read:packages` token delivered by a credential manager on stdin, then run:
+
+```bash
+sudo -u medusa /opt/medusa/scripts/production-deploy-osaka.sh
+```
+
+The script runs the Node env validator when Node is available and always runs `docker compose config --quiet`, pulls digest-pinned images, verifies Backend and Storefront RepoDigest metadata, starts PostgreSQL/Redis and waits for both healthchecks, runs migrations and checks exit code 0, then starts Backend/Worker/Caddy and waits for Backend health. It intentionally does not start Storefront until site initialization and publishable-key setup are complete. After that, run:
+
+```bash
+sudo -u medusa docker compose --project-name b2c-medusa-production \
+  --env-file /opt/medusa/infra/production/.env \
+  -f /opt/medusa/infra/production/compose.yaml up -d storefront
+```
+
+Run `docker stats --no-stream`, `free -h`, `vmstat 1 60`, disk checks, and inspect kernel OOM logs during representative storefront/checkout/admin activity. If there is a container OOM, sustained swap-in/out, degraded checkout latency, or repeated restart, stop acceptance and resize RAM before retrying. Do not perform image builds on this host.
+
+The existing backup scripts and systemd timers remain the source of truth. Install `infra/production/backup/backup.env.osaka.example` as `/etc/medusa/postgres-backup.env`, replace placeholders with a separate token scoped only to private bucket `medusa-backup`, and set owner `root:medusa`, mode `0640`. Muse must confirm the R2 bucket's `postgres/` lifecycle expiration is 30 days. Install and enable the existing daily backup timer and optional quarterly restore-drill timer following `infra/production/backup/README.md`. Run one manual backup and restore drill; inspect the journal and confirm checksum/object size. The backup script does not create lifecycle rules or failure notifications by itself, so monitoring must alert on a failed unit and a last successful backup older than 24 hours.
+
+The backup script writes the custom-format dump and a `.sha256` sidecar under the `postgres/` key prefix, verifies both remote object sizes, and never deletes remote objects. The R2 lifecycle rule must be configured separately on `medusa-backup` to expire that prefix after 30 days; the token needs only list/get/put and must not be shared with media.
+
+The Osaka env template uses `api.nivo.cc.cd`, `nivo.cc.cd`, `https://assets.nivo.cc.cd` and `medusa-media`. Do not invent DNS targets: use the confirmed VPS public IP for the two Caddy sites and the exact R2 Custom Domain record target supplied by Cloudflare for assets. DNS edits and R2 operations are Muse/Emily actions, not performed by these files.

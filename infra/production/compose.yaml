@@ -1,4 +1,8 @@
 # Production Compose stack for the B2C Medusa platform.
+# No hard per-container memory limits are set here: the known 1 GiB Osaka
+# host is below the observed low-load footprint plus OS/Docker headroom. Treat
+# it as a constrained pilot; resize RAM rather than relying on swap or limits
+# if OOM, sustained swap I/O, or degraded requests appear.
 #
 # Run from the repository root with:
 #   docker compose --env-file infra/production/.env -f infra/production/compose.yaml ...

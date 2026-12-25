@@ -49,9 +49,18 @@ environment.
 
 ### Required Environment
 
-Copy `backup.env.example` to a protected location such as
+For the Osaka first site, copy `backup.env.osaka.example`; otherwise copy
+`backup.env.example` to a protected location such as
 `/etc/medusa/postgres-backup.env` and replace the placeholders. The systemd
 units load it with `EnvironmentFile=`.
+
+The Osaka template fixes bucket `medusa-backup`, endpoint
+`https://5e2b979c9eb1ba6a6a1f33ab5ac2082c.r2.cloudflarestorage.com` and prefix
+`postgres/`. Emily fills only the blank backup token ID and secret on the VPS.
+The backup token must be restricted to this private bucket and separate from
+the `medusa-media` application token. Configure the bucket lifecycle rule
+outside these scripts to expire `postgres/` objects after 30 days; the backup
+script does not create that rule or delete objects itself.
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
